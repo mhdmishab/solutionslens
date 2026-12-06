@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import { formatClock, isE164, isValidEmail, normalizePhone } from "@/lib/format";
 import { getRecord, saveRecord } from "@/lib/store";
 import {
@@ -16,10 +16,18 @@ import {
 } from "@/lib/types";
 import { Button, Card, inputClass, PrivateBadge, SectionTitle } from "@/components/ui";
 
-type Draft = Pick<CompanyRecord, "contacts" | "tags" | "notes" | "nextStep" | "status">;
+type Draft = Pick<CompanyRecord, "contacts" | "points" | "sharePoints" | "tags" | "notes" | "nextStep" | "status">;
 
 function draftOf(r: CompanyRecord): Draft {
-  return { contacts: r.contacts, tags: r.tags, notes: r.notes, nextStep: r.nextStep, status: r.status };
+  return {
+    contacts: r.contacts,
+    points: r.points,
+    sharePoints: r.sharePoints,
+    tags: r.tags,
+    notes: r.notes,
+    nextStep: r.nextStep,
+    status: r.status,
+  };
 }
 
 export default function NotesTab({ id, presenter }: { id: number; presenter: boolean }) {
@@ -27,6 +35,7 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
   const [savedAt, setSavedAt] = useState<string>(() => getRecord(id).updatedAt);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [newPoint, setNewPoint] = useState("");
   const latest = useRef<Draft>(draft);
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -78,6 +87,13 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
     update({ contacts: draft.contacts.map((c, idx) => (idx === i ? { ...c, ...patch } : c)) });
   };
 
+  const addPoint = () => {
+    const text = newPoint.trim();
+    if (!text) return;
+    update({ points: [...draft.points, text] });
+    setNewPoint("");
+  };
+
   const toggleTag = (t: Tag) => {
     const has = draft.tags.includes(t);
     const tags = has ? draft.tags.filter((x) => x !== t) : [...draft.tags, t];
@@ -102,6 +118,67 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
       <div className="flex justify-end" aria-live="polite">
         {indicator}
       </div>
+
+      {!presenter && (
+        <Card>
+          <SectionTitle>Key points about the company</SectionTitle>
+          {draft.points.length > 0 && (
+            <ul className="mb-3 flex flex-col gap-2">
+              {draft.points.map((pt, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <span aria-hidden className="mt-3 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  <textarea
+                    className={`${inputClass} min-h-12 flex-1 py-2.5`}
+                    rows={Math.min(4, Math.max(1, Math.ceil(pt.length / 40)))}
+                    value={pt}
+                    aria-label={`Key point ${i + 1}`}
+                    onChange={(e) => update({ points: draft.points.map((p, idx) => (idx === i ? e.target.value : p)) })}
+                    onBlur={() => {
+                      if (pt.trim() === "") update({ points: draft.points.filter((_, idx) => idx !== i) });
+                    }}
+                  />
+                  <Button
+                    variant="ghost"
+                    className="px-3 text-red-300"
+                    aria-label={`Remove key point ${i + 1}`}
+                    onClick={() => update({ points: draft.points.filter((_, idx) => idx !== i) })}
+                  >
+                    <X size={20} aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex gap-2">
+            <input
+              className={`${inputClass} flex-1`}
+              placeholder="e.g. Building Arabic voice agents on WhatsApp"
+              value={newPoint}
+              onChange={(e) => setNewPoint(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addPoint();
+                }
+              }}
+              enterKeyHint="done"
+              aria-label="New key point"
+            />
+            <Button variant="primary" onClick={addPoint} disabled={newPoint.trim() === ""} aria-label="Add key point" className="px-4">
+              <Plus size={22} aria-hidden />
+            </Button>
+          </div>
+          <label className="mt-3 flex min-h-12 items-center gap-3 text-base text-slate-200">
+            <input
+              type="checkbox"
+              className="h-6 w-6 accent-emerald-400"
+              checked={draft.sharePoints}
+              onChange={(e) => update({ sharePoints: e.target.checked })}
+            />
+            Include these points in the email, WhatsApp and PDF
+          </label>
+        </Card>
+      )}
 
       <Card>
         <SectionTitle>{presenter ? "Your contact details" : "Contacts"}</SectionTitle>

@@ -25,6 +25,10 @@ export type SentLog = { channel: Channel; at: string };
 
 export type CompanyRecord = {
   contacts: Contact[];
+  /** Bullet points about the company, captured at the booth. */
+  points: string[];
+  /** Include the key points in email, WhatsApp and the PDF. */
+  sharePoints: boolean;
   tags: Tag[];
   notes: string;
   /** datetime-local value, e.g. 2026-12-15T10:00 */
@@ -47,6 +51,8 @@ export function emptyContact(): Contact {
 export function emptyRecord(): CompanyRecord {
   return {
     contacts: [emptyContact()],
+    points: [],
+    sharePoints: true,
     tags: [],
     notes: "",
     nextStep: "",

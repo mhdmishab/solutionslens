@@ -30,7 +30,22 @@ function lineHeight(sizePt: number): number {
   return sizePt * PT_TO_MM * 1.3;
 }
 
-export function buildBriefPdf(company: Company, brief: Brief): jsPDF {
+/** Draws `text` as a clickable link and returns its width in mm. */
+function link(doc: jsPDF, text: string, x: number, y: number, url: string): number {
+  doc.setTextColor(29, 78, 216);
+  doc.textWithLink(text, x, y, { url });
+  const w = doc.getTextWidth(text);
+  doc.setDrawColor(29, 78, 216);
+  doc.setLineWidth(0.15);
+  doc.line(x, y + 0.6, x + w, y + 0.6);
+  return w;
+}
+
+/**
+ * One A4 page. `points` are the shareable key points from the booth (may be empty).
+ * Every URL and the email address are clickable.
+ */
+export function buildBriefPdf(company: Company, brief: Brief, points: readonly string[] = []): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
   let y = M + 4;
 
@@ -124,7 +139,22 @@ export function buildBriefPdf(company: Company, brief: Brief): jsPDF {
     ],
     6,
   );
+  if (company.web) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text("Website: ", M, y);
+    link(doc, pdfSafe(company.web), M + doc.getTextWidth("Website: "), y, company.web);
+    y += lineHeight(9.5);
+  }
   y += 3;
+
+  // ---------- 1b. key points from the booth ----------
+  if (points.length > 0) {
+    heading("From our conversation");
+    body([...points], 4, 9, true);
+    y += 3;
+  }
 
   // ---------- 2. residency ----------
   heading("UAE data residency recommendation");
@@ -134,8 +164,8 @@ export function buildBriefPdf(company: Company, brief: Brief): jsPDF {
   doc.text(pdfSafe(RESIDENCY_LABEL), M, y);
   y += lineHeight(8.5) + 0.5;
   body([brief.residency.summary], 4);
-  body(brief.residency.controls.slice(0, 5), 5, 9, true);
-  if (brief.residency.warnings.length > 0) body(brief.residency.warnings, 4, 9, true);
+  body(brief.residency.controls.slice(0, 4), 4, 9, true);
+  if (brief.residency.warnings.length > 0) body(brief.residency.warnings, 3, 9, true);
   body([`References: ${brief.residency.citations.join("; ")}`], 2, 8);
   y += 3;
 
@@ -169,8 +199,8 @@ export function buildBriefPdf(company: Company, brief: Brief): jsPDF {
     }
   });
   y += bh + 5;
-  body([brief.orchestration.summary], 3);
-  body(brief.orchestration.notes, 5, 9, true);
+  body([brief.orchestration.summary], 2);
+  body(brief.orchestration.notes, 4, 9, true);
   y += 3;
 
   // ---------- 4. track record ----------
@@ -178,12 +208,15 @@ export function buildBriefPdf(company: Company, brief: Brief): jsPDF {
   body([ENGINEER.title], 1, 9.5);
   body([...TRACK_RECORD], 9, 9, true);
 
-  // ---------- footer on every page ----------
+  // ---------- footer on every page (links are clickable) ----------
   const footer1 = `Prepared by ${ENGINEER.name} • Full-Stack & AI Systems Engineer (Dubai, UAE — Immediate Joining)`;
-  const parts = [`Portfolio: ${ENGINEER.portfolioUrl}`, `GitHub: ${ENGINEER.githubUrl}`];
-  if (ENGINEER.linkedinUrl) parts.push(`LinkedIn: ${ENGINEER.linkedinUrl}`);
-  parts.push(`Email: ${ENGINEER.email}`);
-  const footer2 = parts.join(" | ");
+  const parts: { label: string; text: string; url: string }[] = [
+    { label: "Portfolio: ", text: ENGINEER.portfolioUrl, url: ENGINEER.portfolioUrl },
+    { label: "GitHub: ", text: ENGINEER.githubUrl, url: ENGINEER.githubUrl },
+  ];
+  if (ENGINEER.linkedinUrl) parts.push({ label: "LinkedIn: ", text: ENGINEER.linkedinUrl, url: ENGINEER.linkedinUrl });
+  parts.push({ label: "Email: ", text: ENGINEER.email, url: `mailto:${ENGINEER.email}` });
+
   const pages = doc.getNumberOfPages();
   for (let p = 1; p <= pages; p += 1) {
     doc.setPage(p);
@@ -194,11 +227,26 @@ export function buildBriefPdf(company: Company, brief: Brief): jsPDF {
     doc.setFontSize(8);
     doc.setTextColor(15, 23, 42);
     doc.text(pdfSafe(footer1), M, CONTENT_BOTTOM + 8);
+
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
-    doc.setTextColor(71, 85, 105);
-    const f2 = (doc.splitTextToSize(pdfSafe(footer2), CW) as string[]).slice(0, 2);
-    f2.forEach((l, i) => doc.text(l, M, CONTENT_BOTTOM + 12 + i * lineHeight(7.5)));
+    let fx = M;
+    let fy = CONTENT_BOTTOM + 12;
+    parts.forEach((part, i) => {
+      const sep = i > 0 ? " | " : "";
+      const label = pdfSafe(`${sep}${part.label}`);
+      const text = pdfSafe(part.text);
+      const width = doc.getTextWidth(label) + doc.getTextWidth(text);
+      if (fx > M && fx + width > W - M) {
+        fx = M;
+        fy += lineHeight(7.5);
+      }
+      const shownLabel = fx === M ? pdfSafe(part.label) : label;
+      doc.setTextColor(71, 85, 105);
+      doc.text(shownLabel, fx, fy);
+      fx += doc.getTextWidth(shownLabel);
+      fx += link(doc, text, fx, fy, part.url);
+    });
   }
   return doc;
 }

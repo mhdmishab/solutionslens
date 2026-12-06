@@ -1,12 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Mail, MessageCircle, QrCode, RotateCcw, Send, Share2 } from "lucide-react";
+import { Check, Copy, Download, FileText, Mail, MessageCircle, QrCode, RotateCcw, Send, Share2 } from "lucide-react";
 import type { Company } from "@/data/companies";
-import type { Brief } from "@/lib/brief";
-import { digitsOnly, firstName, formatStamp, isE164, isValidEmail, normalizePhone } from "@/lib/format";
+import { sharedPoints, type Brief } from "@/lib/brief";
+import { firstName, formatStamp } from "@/lib/format";
 import { buildBriefPdf, pdfFileName } from "@/lib/pdf";
-import { getRecord, updateRecord } from "@/lib/store";
+import {
+  gmailUrl,
+  hasDetails,
+  logSent,
+  mailtoUrl,
+  makePdfFile,
+  outgoingFor,
+  readdressEmail,
+  readdressWhatsapp,
+  SEND_RESULT_MESSAGE,
+  sendWithPdf,
+  waUrl,
+} from "@/lib/share";
+import { updateRecord } from "@/lib/store";
 import type { Channel, CompanyRecord } from "@/lib/types";
 import QrView from "@/components/QrView";
 import { Button, Card, Chip, inputClass, LinkButton, PrivateBadge, SectionTitle } from "@/components/ui";
@@ -45,18 +58,20 @@ async function copyText(text: string): Promise<boolean> {
 type Props = { company: Company; brief: Brief; record: CompanyRecord; presenter: boolean };
 
 export default function SendTab({ company, brief, record, presenter }: Props) {
-  const contacts = record.contacts.filter((c) => c.name.trim() || c.email.trim() || c.phone.trim());
+  const contacts = record.contacts.filter(hasDetails);
   const [ci, setCi] = useState(0);
   const contact = contacts[Math.min(ci, Math.max(contacts.length - 1, 0))] ?? null;
 
-  const [subject, setSubject] = useState(() => record.draftSubject || brief.emailSubject);
-  const [body, setBody] = useState(() => record.draftBody || brief.emailBody);
-  const [wa, setWa] = useState(() => record.draftWhatsapp || brief.whatsappMessage);
+  // Initial drafts are addressed to the selected contact.
+  const initial = outgoingFor(company, record, contact);
+  const [subject, setSubject] = useState(initial.subject);
+  const [body, setBody] = useState(initial.body);
+  const [wa, setWa] = useState(initial.whatsapp);
   const [emailChannel, setEmailChannel] = useState<Channel>("gmail");
   const [waChannel, setWaChannel] = useState<Channel>("whatsapp");
   const [flash, setFlash] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
-  const [pdfBusy, setPdfBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -69,80 +84,65 @@ export default function SendTab({ company, brief, record, presenter }: Props) {
   const say = (msg: string) => {
     setFlash(msg);
     if (flashTimer.current) clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlash(""), 2500);
+    flashTimer.current = setTimeout(() => setFlash(""), 4000);
   };
 
-  const to = contact && isValidEmail(contact.email) ? contact.email.trim() : "";
-  const phone = contact ? normalizePhone(contact.phone) : "";
-  const waDigits = isE164(phone) ? digitsOnly(phone) : "";
+  const { to, waDigits } = outgoingFor(company, record, contact);
 
-  const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const mailtoUrl = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const waUrl = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(wa)}` : "";
-
-  /** Re-address the generated greeting when a different contact is selected. */
   const selectContact = (i: number) => {
     setCi(i);
-    const c = contacts[i];
-    const name = c ? firstName(c.name) : "";
-    if (!name) return;
-    setBody((b) => b.replace(/^(Hi [^,\n]+,|Hello,)/, `Hi ${name},`));
-    setWa((w) => w.replace(/^Hi( [^,\n]+)?, it's/, `Hi ${name}, it's`));
+    const name = contacts[i] ? firstName(contacts[i].name) : "";
+    setBody((b) => readdressEmail(b, name));
+    setWa((w) => readdressWhatsapp(w, name));
   };
 
   const markSent = (channel: Channel) => {
-    updateRecord(company.id, {
-      status: "Follow-up sent",
-      sent: [...getRecord(company.id).sent, { channel, at: new Date().toISOString() }],
-    });
+    logSent(company.id, channel);
     say(`Logged: follow-up sent via ${CHANNEL_LABEL[channel]}`);
   };
 
   const resetDrafts = () => {
+    const name = contact ? firstName(contact.name) : "";
     setSubject(brief.emailSubject);
-    setBody(brief.emailBody);
-    setWa(brief.whatsappMessage);
+    setBody(readdressEmail(brief.emailBody, name));
+    setWa(readdressWhatsapp(brief.whatsappMessage, name));
     updateRecord(company.id, { draftSubject: "", draftBody: "", draftWhatsapp: "" });
     say("Drafts reset to the generated text");
   };
 
-  const pdfFile = (): File => {
-    const doc = buildBriefPdf(company, brief);
-    const blob = doc.output("blob");
-    return new File([blob], pdfFileName(company), { type: "application/pdf" });
-  };
-
-  const downloadPdf = () => {
-    setPdfBusy(true);
+  const sendPdf = async (channel: "whatsapp" | "gmail") => {
+    setBusy(true);
     try {
-      buildBriefPdf(company, brief).save(pdfFileName(company));
+      const file = makePdfFile(company, brief, record);
+      const result =
+        channel === "whatsapp"
+          ? await sendWithPdf({ file, title: file.name, text: wa, fallbackUrl: waUrl(waDigits, wa) })
+          : await sendWithPdf({ file, title: subject, text: body, fallbackUrl: gmailUrl(to, subject, body), clipboard: to });
+      if (result === "shared") logSent(company.id, channel);
+      say(SEND_RESULT_MESSAGE[result]);
     } finally {
-      setPdfBusy(false);
+      setBusy(false);
     }
   };
 
-  const sharePdf = async () => {
-    setPdfBusy(true);
+  const downloadPdf = () => {
+    buildBriefPdf(company, brief, sharedPoints(record)).save(pdfFileName(company));
+  };
+
+  const sharePdfOnly = async () => {
+    setBusy(true);
     try {
-      const file = pdfFile();
-      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: file.name, text: `${company.co}: UAE-ready AI delivery brief` });
-        if (!presenter) say("Shared — tap Mark as sent if you sent it");
-      } else {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = file.name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        say("Sharing files isn't supported here — downloaded instead");
-      }
-    } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) say("Could not share the PDF");
+      const file = makePdfFile(company, brief, record);
+      const result = await sendWithPdf({
+        file,
+        title: file.name,
+        text: `${company.co}: UAE-ready AI delivery brief`,
+        clipboard: "",
+      });
+      if (result !== "fallback") say(result === "shared" ? "PDF shared" : SEND_RESULT_MESSAGE[result]);
+      else say("Sharing files isn't supported here — downloaded instead");
     } finally {
-      setPdfBusy(false);
+      setBusy(false);
     }
   };
 
@@ -179,6 +179,51 @@ export default function SendTab({ company, brief, record, presenter }: Props) {
         <Card>
           <SectionTitle aside={<PrivateBadge />}>
             <span className="inline-flex items-center gap-2">
+              <MessageCircle size={20} aria-hidden /> WhatsApp
+            </span>
+          </SectionTitle>
+          <textarea
+            className={`${inputClass} min-h-48 py-3 leading-relaxed`}
+            value={wa}
+            onChange={(e) => setWa(e.target.value)}
+            onBlur={() => updateRecord(company.id, { draftWhatsapp: wa === brief.whatsappMessage ? "" : wa })}
+            aria-label="WhatsApp message"
+          />
+          <Button variant="whatsapp" className="mt-3 w-full text-lg" disabled={busy} onClick={() => void sendPdf("whatsapp")}>
+            <FileText size={20} aria-hidden /> Send PDF + message on WhatsApp
+          </Button>
+          <p className="mt-1 text-base text-slate-400">
+            Opens your share sheet: choose WhatsApp, then {contact?.name ? firstName(contact.name) : "the person"}&apos;s chat. The message is
+            also copied, so paste it if it doesn&apos;t appear.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {waDigits ? (
+              <LinkButton href={waUrl(waDigits, wa)} target="_blank" rel="noreferrer" onClick={() => setWaChannel("whatsapp")}>
+                <MessageCircle size={20} aria-hidden /> Message only (opens their chat)
+              </LinkButton>
+            ) : (
+              <Button disabled>Add their WhatsApp number in Notes</Button>
+            )}
+            <Button
+              onClick={async () => {
+                setWaChannel("copy-whatsapp");
+                const ok = await copyText(wa);
+                say(ok ? "Message copied" : "Copy failed — select and copy manually");
+              }}
+            >
+              <Copy size={20} aria-hidden /> Copy
+            </Button>
+          </div>
+          <Button variant="ghost" className="mt-2 w-full" onClick={() => markSent(waChannel)}>
+            <Check size={20} aria-hidden /> Mark as sent ({CHANNEL_LABEL[waChannel]})
+          </Button>
+        </Card>
+      )}
+
+      {!presenter && (
+        <Card>
+          <SectionTitle aside={<PrivateBadge />}>
+            <span className="inline-flex items-center gap-2">
               <Mail size={20} aria-hidden /> Email
             </span>
           </SectionTitle>
@@ -203,21 +248,19 @@ export default function SendTab({ company, brief, record, presenter }: Props) {
               onBlur={() => updateRecord(company.id, { draftBody: body === brief.emailBody ? "" : body })}
             />
           </label>
+          <Button variant="primary" className="mt-3 w-full text-lg" disabled={busy} onClick={() => void sendPdf("gmail")}>
+            <FileText size={20} aria-hidden /> Send PDF + email (share sheet)
+          </Button>
+          <p className="mt-1 text-base text-slate-400">
+            Choose Gmail in the share sheet; the PDF is attached and the body filled in. Type or paste {to || "their address"} in To
+            {to ? "(the address is copied for you)" : ""}.
+          </p>
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <LinkButton
-              variant="primary"
-              href={gmailUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => setEmailChannel("gmail")}
-            >
-              <Mail size={20} aria-hidden /> Open in Gmail
+            <LinkButton href={gmailUrl(to, subject, body)} target="_blank" rel="noreferrer" onClick={() => setEmailChannel("gmail")}>
+              <Mail size={20} aria-hidden /> Gmail (no PDF)
             </LinkButton>
-            <LinkButton
-              href={mailtoUrl}
-              onClick={() => setEmailChannel("mailto")}
-            >
-              <Send size={20} aria-hidden /> Open in mail app
+            <LinkButton href={mailtoUrl(to, subject, body)} onClick={() => setEmailChannel("mailto")}>
+              <Send size={20} aria-hidden /> Mail app (no PDF)
             </LinkButton>
             <Button
               onClick={async () => {
@@ -229,52 +272,8 @@ export default function SendTab({ company, brief, record, presenter }: Props) {
               <Copy size={20} aria-hidden /> Copy
             </Button>
           </div>
-          <Button variant="secondary" className="mt-2 w-full border-emerald-500/60" onClick={() => markSent(emailChannel)}>
+          <Button variant="ghost" className="mt-2 w-full" onClick={() => markSent(emailChannel)}>
             <Check size={20} aria-hidden /> Mark as sent ({CHANNEL_LABEL[emailChannel]})
-          </Button>
-        </Card>
-      )}
-
-      {!presenter && (
-        <Card>
-          <SectionTitle aside={<PrivateBadge />}>
-            <span className="inline-flex items-center gap-2">
-              <MessageCircle size={20} aria-hidden /> WhatsApp
-            </span>
-          </SectionTitle>
-          <textarea
-            className={`${inputClass} min-h-48 py-3 leading-relaxed`}
-            value={wa}
-            onChange={(e) => setWa(e.target.value)}
-            onBlur={() => updateRecord(company.id, { draftWhatsapp: wa === brief.whatsappMessage ? "" : wa })}
-            aria-label="WhatsApp message"
-          />
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {waUrl ? (
-              <LinkButton
-                variant="whatsapp"
-                href={waUrl}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => setWaChannel("whatsapp")}
-              >
-                <MessageCircle size={20} aria-hidden /> Send on WhatsApp
-              </LinkButton>
-            ) : (
-              <Button disabled>Add their WhatsApp number in Notes</Button>
-            )}
-            <Button
-              onClick={async () => {
-                setWaChannel("copy-whatsapp");
-                const ok = await copyText(wa);
-                say(ok ? "Message copied" : "Copy failed — select and copy manually");
-              }}
-            >
-              <Copy size={20} aria-hidden /> Copy
-            </Button>
-          </div>
-          <Button variant="secondary" className="mt-2 w-full border-emerald-500/60" onClick={() => markSent(waChannel)}>
-            <Check size={20} aria-hidden /> Mark as sent ({CHANNEL_LABEL[waChannel]})
           </Button>
         </Card>
       )}
@@ -294,13 +293,14 @@ export default function SendTab({ company, brief, record, presenter }: Props) {
       <Card>
         <SectionTitle>One-page PDF brief</SectionTitle>
         <p className="mb-3 text-base text-slate-300">
-          Snapshot, UAE residency recommendation, orchestration flow and my track record. File: {pdfFileName(company)}
+          Snapshot, {sharedPoints(record).length > 0 ? "your key points, " : ""}UAE residency recommendation, orchestration flow and my
+          track record. Links in the PDF are clickable. File: {pdfFileName(company)}
         </p>
         <div className="grid grid-cols-2 gap-2">
-          <Button onClick={downloadPdf} disabled={pdfBusy}>
+          <Button onClick={downloadPdf} disabled={busy}>
             <Download size={20} aria-hidden /> Download
           </Button>
-          <Button variant="primary" onClick={() => void sharePdf()} disabled={pdfBusy}>
+          <Button variant="primary" onClick={() => void sharePdfOnly()} disabled={busy}>
             <Share2 size={20} aria-hidden /> Share
           </Button>
         </div>
@@ -315,7 +315,9 @@ export default function SendTab({ company, brief, record, presenter }: Props) {
         <Card>
           <SectionTitle>Sent log</SectionTitle>
           {record.sent.length === 0 ? (
-            <p className="text-base text-slate-400">Nothing logged yet. A mail link can&apos;t confirm sending, so tap Mark as sent.</p>
+            <p className="text-base text-slate-400">
+              Nothing logged yet. Sends through the share sheet are logged automatically; for plain links tap Mark as sent.
+            </p>
           ) : (
             <ul className="flex flex-col gap-1 text-base">
               {[...record.sent].reverse().map((s) => (

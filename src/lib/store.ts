@@ -137,6 +137,8 @@ export function parseRecord(v: unknown): CompanyRecord | null {
     : [];
   return {
     contacts: contacts.length > 0 ? contacts : base.contacts,
+    points: Array.isArray(v.points) ? v.points.filter((p): p is string => typeof p === "string") : [],
+    sharePoints: typeof v.sharePoints === "boolean" ? v.sharePoints : true,
     tags: Array.isArray(v.tags) ? v.tags.filter(isTag) : [],
     notes: str(v.notes),
     nextStep: str(v.nextStep),

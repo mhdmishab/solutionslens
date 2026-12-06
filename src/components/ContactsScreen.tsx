@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent } from "react";
-import { Download, FileJson, Mail, MessageCircle, Upload } from "lucide-react";
+import { Download, FileJson, FileText, Mail, MessageCircle, Upload } from "lucide-react";
 import { COMPANIES, type Company } from "@/data/companies";
-import { digitsOnly, formatNextStep, formatStamp, isE164 } from "@/lib/format";
+import { formatNextStep, formatStamp } from "@/lib/format";
+import { gmailUrl, logSent, makePdfFile, outgoingFor, SEND_RESULT_MESSAGE, sendWithPdf, waUrl } from "@/lib/share";
 import { exportBackup, importBackup, useStore } from "@/lib/store";
 import { downloadText, toCsv } from "@/lib/download";
 import { STATUSES, type CompanyRecord, type Contact, type Status } from "@/lib/types";
@@ -15,6 +16,34 @@ export default function ContactsScreen() {
   const { records, custom, hydrated } = useStore();
   const [filter, setFilter] = useState<Status | "All">("All");
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const send = async (row: Row, channel: "whatsapp" | "gmail") => {
+    setBusy(true);
+    try {
+      const out = outgoingFor(row.company, row.record, row.contact);
+      const file = makePdfFile(row.company, out.brief, row.record);
+      const result =
+        channel === "whatsapp"
+          ? await sendWithPdf({ file, title: file.name, text: out.whatsapp, fallbackUrl: waUrl(out.waDigits, out.whatsapp) })
+          : await sendWithPdf({
+              file,
+              title: out.subject,
+              text: out.body,
+              fallbackUrl: gmailUrl(out.to, out.subject, out.body),
+              clipboard: out.to,
+            });
+      if (result === "shared") logSent(row.company.id, channel);
+      const who = row.contact?.name || row.company.co;
+      setMsg(
+        result === "shared"
+          ? `Sent to ${who} via ${channel === "whatsapp" ? "WhatsApp" : "email"} ✓ and logged.`
+          : SEND_RESULT_MESSAGE[result],
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const fileRef = useRef<HTMLInputElement>(null);
 
   const all = [...COMPANIES, ...custom];
@@ -111,7 +140,7 @@ export default function ContactsScreen() {
         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => void onImport(e)} />
       </div>
       {msg && (
-        <p role="status" className="rounded-xl bg-slate-800 px-4 py-3 text-base text-slate-100">
+        <p role="status" className="sticky top-2 z-20 rounded-xl bg-emerald-400 px-4 py-3 text-base font-semibold text-slate-950">
           {msg}
         </p>
       )}
@@ -143,31 +172,54 @@ export default function ContactsScreen() {
                   </div>
                   {r.contact?.email && <p className="break-all text-base text-slate-200">{r.contact.email}</p>}
                   {phone && <p className="text-base text-slate-200">{phone}</p>}
+                  {r.record.sent.length > 0 && (
+                    <p className="text-base text-emerald-300">
+                      Last sent: {formatStamp(r.record.sent[r.record.sent.length - 1]?.at ?? "")}
+                    </p>
+                  )}
                   {r.record.nextStep && <p className="text-base text-sky-200">Next: {formatNextStep(r.record.nextStep)}</p>}
-                  <div className="grid grid-cols-3 gap-2">
-                    <AppLink href={`/company/${r.company.id}`} variant="secondary">
-                      Open
-                    </AppLink>
-                    {r.contact?.email ? (
-                      <a className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-slate-600 bg-slate-800 text-base" href={`mailto:${r.contact.email}`}>
-                        <Mail size={18} aria-hidden /> Mail
-                      </a>
-                    ) : (
-                      <span />
-                    )}
-                    {isE164(phone) ? (
-                      <a
-                        className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-green-600 bg-green-600/20 text-base text-green-100"
-                        href={`https://wa.me/${digitsOnly(phone)}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <MessageCircle size={18} aria-hidden /> Chat
-                      </a>
-                    ) : (
-                      <span />
-                    )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant="whatsapp"
+                      disabled={busy}
+                      onClick={() => void send(r, "whatsapp")}
+                      aria-label={`Send PDF and WhatsApp message to ${r.contact?.name || r.company.co}`}
+                    >
+                      <MessageCircle size={20} aria-hidden /> WhatsApp + PDF
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => void send(r, "gmail")}
+                      aria-label={`Send PDF and email to ${r.contact?.name || r.company.co}`}
+                    >
+                      <Mail size={20} aria-hidden /> Email + PDF
+                    </Button>
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <AppLink href={`/company/${r.company.id}`} variant="secondary">
+                      <FileText size={18} aria-hidden /> Open workspace
+                    </AppLink>
+                    {(() => {
+                      const out = outgoingFor(r.company, r.record, r.contact);
+                      return out.waDigits ? (
+                        <a
+                          className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-green-600 bg-green-600/20 text-base text-green-100"
+                          href={waUrl(out.waDigits, out.whatsapp)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <MessageCircle size={18} aria-hidden /> Their chat (text)
+                        </a>
+                      ) : (
+                        <span className="flex items-center justify-center text-base text-slate-500">No WhatsApp no.</span>
+                      );
+                    })()}
+                  </div>
+                  <p className="text-base text-slate-400">
+                    The message is written for {r.contact?.name ? r.contact.name.split(" ")[0] : "them"}. Pick WhatsApp or Gmail in the
+                    share sheet, then their chat.
+                  </p>
                 </Card>
               </li>
             );

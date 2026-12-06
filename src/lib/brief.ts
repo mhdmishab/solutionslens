@@ -17,6 +17,10 @@ export type Brief = {
 
 /** What the brief may use from the booth notes. */
 export type BriefNotes = {
+  /** Key points about the company (bullet list from the Notes tab). */
+  points: readonly string[];
+  /** When false, the key points stay private (not in email / WhatsApp / PDF). */
+  sharePoints: boolean;
   tags: readonly Tag[];
   notes: string;
   contacts: readonly Contact[];
@@ -256,6 +260,8 @@ export function getBrief(company: Company, notes: BriefNotes): Brief {
     "",
     `Thank you for your time at the ${co} stand at GITEX Global 2026.${noteText ? ` Recap of what we discussed: ${sentence(noteText)}` : ""}`,
   ];
+  const shared = sharedPoints(notes);
+  if (shared.length > 0) body.push("", "Key points I took away:", ...shared.map((p) => `- ${p}`));
   const tagLines: string[] = [];
   if (tags.has("Hiring now (AI/Full-Stack)")) {
     tagLines.push("You mentioned you're hiring for AI / full-stack roles. I'd love to be considered, and I can join immediately.");
@@ -297,6 +303,7 @@ export function getBrief(company: Company, notes: BriefNotes): Brief {
   const wa: string[] = [
     `${first ? `Hi ${first}` : "Hi"}, it's ${ENGINEER.name.split(" ")[0]}. We met at the ${co} stand at GITEX.`,
   ];
+  if (shared.length > 0) wa.push(`Key points I noted: ${shared.slice(0, 3).join("; ")}.`);
   if (tags.has("Hiring now (AI/Full-Stack)")) wa.push("You mentioned you're hiring for AI / full-stack roles, and I can join immediately.");
   if (tags.has("Asked for CV/portfolio")) wa.push(ENGINEER.cvUrl ? `My CV: ${ENGINEER.cvUrl}` : "Happy to send my CV as a PDF.");
   wa.push(
@@ -321,9 +328,15 @@ export function getBrief(company: Company, notes: BriefNotes): Brief {
   };
 }
 
-/** "What you told me" lines, built from tags + notes. */
+/** Non-empty key points that may go into outgoing messages and the PDF. */
+export function sharedPoints(notes: Pick<BriefNotes, "points" | "sharePoints">): string[] {
+  if (!notes.sharePoints) return [];
+  return notes.points.map((p) => p.trim()).filter(Boolean);
+}
+
+/** "What you told me" lines, built from key points + tags + notes. */
 export function whatYouToldMe(notes: BriefNotes): string[] {
-  const out: string[] = notes.tags.map((t) => t);
+  const out: string[] = [...notes.points.map((p) => p.trim()).filter(Boolean), ...notes.tags];
   const text = notes.notes.trim();
   if (text) out.push(...text.split(/\n+/).map((l) => l.trim()).filter(Boolean));
   const next = formatNextStep(notes.nextStep);

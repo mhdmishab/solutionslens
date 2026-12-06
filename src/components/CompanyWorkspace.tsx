@@ -28,8 +28,15 @@ export default function CompanyWorkspace({ id }: { id: number }) {
   const record = records[id] ?? emptyRecord();
 
   const notes: BriefNotes = useMemo(
-    () => ({ tags: record.tags, notes: record.notes, contacts: record.contacts, nextStep: record.nextStep }),
-    [record.tags, record.notes, record.contacts, record.nextStep],
+    () => ({
+      points: record.points,
+      sharePoints: record.sharePoints,
+      tags: record.tags,
+      notes: record.notes,
+      contacts: record.contacts,
+      nextStep: record.nextStep,
+    }),
+    [record.points, record.sharePoints, record.tags, record.notes, record.contacts, record.nextStep],
   );
   const brief = useMemo(() => (company ? getBrief(company, notes) : null), [company, notes]);
 
