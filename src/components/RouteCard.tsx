@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowRight, MapPin } from "lucide-react";
 import { BUCKET_LABEL, DAY_SHORT, type Company } from "@/data/companies";
+import { FIT_LABEL, fitOf } from "@/data/tracks";
 import type { ScoreLine } from "@/lib/prioritizer";
 import type { Status } from "@/lib/types";
 import { AppLink, Card, Chip, StatusPill } from "@/components/ui";
@@ -16,6 +17,8 @@ type Props = {
   /** Shown in search results: which day's list the company belongs to. */
   dayNote?: string | null;
   status: Status;
+  /** Client-track stage, shown when the client track has activity. */
+  clientStatus?: Status | null;
 };
 
 export function standText(c: Company): string {
@@ -25,7 +28,7 @@ export function standText(c: Company): string {
   return "Stand unknown — check GITEX app";
 }
 
-export default function RouteCard({ company: c, rank, score, breakdown, pulledFrom, dayNote = null, status }: Props) {
+export default function RouteCard({ company: c, rank, score, breakdown, pulledFrom, dayNote = null, status, clientStatus = null }: Props) {
   const [why, setWhy] = useState(false);
   return (
     <Card className="flex flex-col gap-3">
@@ -42,7 +45,10 @@ export default function RouteCard({ company: c, rank, score, breakdown, pulledFr
         <div className="min-w-0 flex-1">
           <h3 className="text-xl font-semibold leading-tight text-slate-50">{c.co}</h3>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Chip tone="sky">Tier {c.tier}</Chip>
+            <Chip tone={fitOf(c) === "competitor" ? "red" : fitOf(c) === "both-client" ? "amber" : fitOf(c) === "job" ? "sky" : "violet"}>
+              {FIT_LABEL[fitOf(c)]}
+            </Chip>
+            <Chip>Tier {c.tier}</Chip>
             <Chip>
               {c.bucket} · {BUCKET_LABEL[c.bucket]}
             </Chip>
@@ -88,8 +94,15 @@ export default function RouteCard({ company: c, rank, score, breakdown, pulledFr
         <span className="text-slate-400">Signal: </span>
         {c.hire_signal}
       </p>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-base text-sky-300">Job:</span>
         <StatusPill status={status} />
+        {clientStatus && clientStatus !== "Not visited" && (
+          <>
+            <span className="text-base text-amber-300">Client:</span>
+            <StatusPill status={clientStatus} />
+          </>
+        )}
       </div>
       <AppLink href={`/company/${c.id}`} variant="primary" className="w-full text-lg">
         Open booth workspace <ArrowRight size={20} aria-hidden />

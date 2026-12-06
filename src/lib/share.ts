@@ -1,11 +1,15 @@
 "use client";
 
 import type { Company } from "@/data/companies";
-import { getBrief, sharedPoints, type Brief } from "@/lib/brief";
+import type { Track } from "@/data/tracks";
+import { getBrief, jobFollowUps, sharedPoints, type Brief, type BriefNotes } from "@/lib/brief";
+import { getClientBrief, readClientAi, type ClientBrief } from "@/lib/clientBrief";
 import { digitsOnly, firstName, isE164, isValidEmail, normalizePhone } from "@/lib/format";
 import { buildBriefPdf, pdfFileName } from "@/lib/pdf";
+import type { Settings } from "@/lib/settings";
 import { getRecord, updateRecord } from "@/lib/store";
-import type { Channel, CompanyRecord, Contact } from "@/lib/types";
+import { buildTeamPdf, teamPdfFileName } from "@/lib/teamPdf";
+import type { Channel, CompanyRecord, Contact, Status } from "@/lib/types";
 
 /** Re-address a generated or edited greeting to `name`. */
 export function readdressEmail(text: string, name: string): string {
@@ -19,46 +23,81 @@ export function hasDetails(c: Contact): boolean {
   return Boolean(c.name.trim() || c.email.trim() || c.phone.trim());
 }
 
-export type Outgoing = {
-  brief: Brief;
-  contact: Contact | null;
-  to: string;
-  waDigits: string;
-  subject: string;
-  body: string;
-  whatsapp: string;
-};
-
-/**
- * Messages for one person at a company: the brief is generated with that
- * contact first, and any edited drafts are re-addressed to them.
- */
-export function outgoingFor(company: Company, record: CompanyRecord, contact: Contact | null): Outgoing {
-  const others = record.contacts.filter((c) => c !== contact);
-  const contacts = contact ? [contact, ...others] : record.contacts;
-  const brief = getBrief(company, {
+export function notesOf(record: CompanyRecord, contacts: readonly Contact[] = record.contacts): BriefNotes {
+  return {
     points: record.points,
     sharePoints: record.sharePoints,
     tags: record.tags,
     notes: record.notes,
     contacts,
     nextStep: record.nextStep,
-  });
-  const name = contact ? firstName(contact.name) : "";
-  const phone = contact ? normalizePhone(contact.phone) : "";
-  return {
-    brief,
-    contact,
-    to: contact && isValidEmail(contact.email) ? contact.email.trim() : "",
-    waDigits: isE164(phone) ? digitsOnly(phone) : "",
-    subject: record.draftSubject || brief.emailSubject,
-    body: readdressEmail(record.draftBody || brief.emailBody, name),
-    whatsapp: readdressWhatsapp(record.draftWhatsapp || brief.whatsappMessage, name),
   };
 }
 
-export function makePdfFile(company: Company, brief: Brief, record: CompanyRecord): File {
-  const doc = buildBriefPdf(company, brief, sharedPoints(record));
+export type Outgoing = {
+  track: Track;
+  jobBrief: Brief | null;
+  clientBrief: ClientBrief | null;
+  contact: Contact | null;
+  to: string;
+  waDigits: string;
+  subject: string;
+  body: string;
+  whatsapp: string;
+  followUps: { day3: string; day10: string };
+};
+
+/** Messages for one person on one track, addressed to that contact. */
+export function outgoingFor(
+  company: Company,
+  record: CompanyRecord,
+  contact: Contact | null,
+  track: Track,
+  settings: Settings,
+): Outgoing {
+  const others = record.contacts.filter((c) => c !== contact);
+  const notes = notesOf(record, contact ? [contact, ...others] : record.contacts);
+  const name = contact ? firstName(contact.name) : "";
+  const phone = contact ? normalizePhone(contact.phone) : "";
+  const base = {
+    track,
+    contact,
+    to: contact && isValidEmail(contact.email) ? contact.email.trim() : "",
+    waDigits: isE164(phone) ? digitsOnly(phone) : "",
+  };
+  if (track === "job") {
+    const b = getBrief(company, notes);
+    return {
+      ...base,
+      jobBrief: b,
+      clientBrief: null,
+      subject: record.draftSubject || b.emailSubject,
+      body: readdressEmail(record.draftBody || b.emailBody, name),
+      whatsapp: readdressWhatsapp(record.draftWhatsapp || b.whatsappMessage, name),
+      followUps: jobFollowUps(company, notes.contacts),
+    };
+  }
+  const c = getClientBrief(company, notes, settings.team, readClientAi(record.ai));
+  return {
+    ...base,
+    jobBrief: null,
+    clientBrief: c,
+    subject: record.draftSubject || c.emailSubject,
+    body: readdressEmail(record.draftBody || c.emailBody, name),
+    whatsapp: readdressWhatsapp(record.draftWhatsapp || c.whatsappMessage, name),
+    followUps: c.followUps,
+  };
+}
+
+/** Job track: your CV brief. Client track: the team's capabilities one-pager. */
+export function makePdfFile(company: Company, out: Outgoing, record: CompanyRecord, settings: Settings): File {
+  const points = sharedPoints(record);
+  if (out.track === "client") {
+    const doc = buildTeamPdf(company, settings.team, points);
+    return new File([doc.output("blob")], teamPdfFileName(settings.team, company), { type: "application/pdf" });
+  }
+  const brief = out.jobBrief ?? getBrief(company, notesOf(record));
+  const doc = buildBriefPdf(company, brief, points);
   return new File([doc.output("blob")], pdfFileName(company), { type: "application/pdf" });
 }
 
@@ -72,11 +111,12 @@ export function waUrl(digits: string, text: string): string {
   return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-export function logSent(companyId: number, channel: Channel): void {
-  updateRecord(companyId, {
-    status: "Follow-up sent",
-    sent: [...getRecord(companyId).sent, { channel, at: new Date().toISOString() }],
-  });
+/** Logs a send. Moves an early-stage lead forward, never backwards. */
+export function logSent(companyId: number, channel: Channel, track: Track): void {
+  const rec = getRecord(companyId, track);
+  const early: readonly Status[] = ["Not visited", "Met at booth"];
+  const status: Status = early.includes(rec.status) ? (track === "job" ? "Follow-up sent" : "Introduced") : rec.status;
+  updateRecord(companyId, { status, sent: [...rec.sent, { channel, at: new Date().toISOString() }] }, track);
 }
 
 function downloadFile(file: File): void {
@@ -88,6 +128,10 @@ function downloadFile(file: File): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export function downloadPdf(file: File): void {
+  downloadFile(file);
 }
 
 export type SendResult = "shared" | "cancelled" | "fallback" | "failed";

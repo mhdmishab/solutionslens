@@ -10,6 +10,7 @@
     "check-versions": "node scripts/check-versions.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
     "jspdf": "4.2.1",
     "lucide-react": "1.88.0",
     "next": "15.5.29",

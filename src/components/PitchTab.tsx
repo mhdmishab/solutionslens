@@ -1,14 +1,34 @@
 "use client";
 
-import { ShieldCheck, TriangleAlert } from "lucide-react";
-import { RESIDENCY_LABEL, whatYouToldMe, type Brief, type BriefNotes } from "@/lib/brief";
+import { MessageSquareQuote, ShieldCheck, TriangleAlert } from "lucide-react";
+import type { Company } from "@/data/companies";
+import { interviewPrep, RESIDENCY_LABEL, whatYouToldMe, type Brief, type BriefNotes } from "@/lib/brief";
+import type { MeProfile } from "@/lib/settings";
 import FlowDiagram from "@/components/FlowDiagram";
 import { Card, Chip, PrivateBadge, SectionTitle } from "@/components/ui";
 
-type Props = { brief: Brief; notes: BriefNotes; presenter: boolean };
+type Props = { brief: Brief; notes: BriefNotes; presenter: boolean; company: Company; me: MeProfile };
 
-export default function PitchTab({ brief, notes, presenter }: Props) {
+function WithFills({ text }: { text: string }) {
+  const parts = text.split(/(\[fill in:[^\]]*\])/g);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.startsWith("[fill in:") ? (
+          <mark key={i} className="rounded bg-amber-300 px-1 font-semibold text-slate-950">
+            {p}
+          </mark>
+        ) : (
+          <span key={i}>{p}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+export default function PitchTab({ brief, notes, presenter, company, me }: Props) {
   const told = whatYouToldMe(notes);
+  const prep = interviewPrep(company, me);
   return (
     <div className="flex flex-col gap-4">
       {!presenter && (
@@ -32,6 +52,27 @@ export default function PitchTab({ brief, notes, presenter }: Props) {
               <li key={`${i}-${l}`}>{l}</li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {!presenter && (
+        <Card>
+          <SectionTitle aside={<PrivateBadge />}>
+            <span className="inline-flex items-center gap-2">
+              <MessageSquareQuote size={20} aria-hidden /> Interview prep: they may ask
+            </span>
+          </SectionTitle>
+          <div className="flex flex-col gap-3">
+            {prep.map((x) => (
+              <details key={x.q} className="rounded-xl border border-slate-700 bg-slate-950 p-3">
+                <summary className="min-h-8 cursor-pointer text-base font-semibold text-slate-50">{x.q}</summary>
+                <p className="mt-2 text-base leading-relaxed text-slate-200">
+                  <WithFills text={x.a} />
+                </p>
+              </details>
+            ))}
+          </div>
+          <p className="mt-2 text-base text-slate-400">Fill visa, notice and salary in Settings → My answers.</p>
         </Card>
       )}
 

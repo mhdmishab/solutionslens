@@ -343,3 +343,49 @@ export function whatYouToldMe(notes: BriefNotes): string[] {
   if (next) out.push(`Next step: ${next}`);
   return out;
 }
+
+// ---------- Job track extras ----------
+
+export type JobQA = { q: string; a: string };
+
+/** Five questions an interviewer at the booth is likely to ask, with prepared answers. */
+export function interviewPrep(
+  company: Company,
+  me: { visaStatus: string; noticePeriod: string; salaryRange: string },
+): JobQA[] {
+  const t = TEMPLATES[company.bucket];
+  const fill = (v: string, label: string) => (v.trim() ? v.trim() : `[fill in: ${label}]`);
+  return [
+    {
+      q: "What's your visa status and notice period?",
+      a: `${fill(me.visaStatus, "visa status")}. Notice period: ${fill(me.noticePeriod, "notice period")}. I'm in Dubai and can start right away.`,
+    },
+    {
+      q: "What salary are you expecting?",
+      a: `Around ${fill(me.salaryRange, "salary range, e.g. AED X–Y per month")}, depending on the role and package. I'm flexible for the right team.`,
+    },
+    {
+      q: `Why ${company.co}?`,
+      a: `Your focus on ${company.focus.replace(/\.$/, "")} matches what I've built. ${t.proof}.`,
+    },
+    {
+      q: "What's the project you're proudest of?",
+      a: "Modernising 36 legacy business processes into one modular enterprise application (React/SPFx, Node.js, SQL Server, SharePoint, Power Automate, AWS). The reusable architecture cut development effort by about 35%.",
+    },
+    {
+      q: "You also work with an outsourcing team. Would you be committed to us?",
+      a: "Yes. If I join you, this role is my full-time focus; the team runs independently. Answer this only if they raise it, never bring the team up yourself in a job conversation.",
+    },
+  ];
+}
+
+/** Day-3 and day-10 follow-up messages for the job track. */
+export function jobFollowUps(company: Company, contacts: readonly Contact[]): { day3: string; day10: string } {
+  const c = contacts.find((x) => x.name.trim() !== "");
+  const hi = c ? `Hi ${firstName(c.name)}` : "Hi";
+  const me = ENGINEER.name.split(" ")[0];
+  return {
+    day3: `${hi}, ${me} again. We met at the ${company.co} stand at GITEX. Just checking you received my note and portfolio (${ENGINEER.portfolioUrl}). Would a 15-minute call or office visit this week or next work?`,
+    day10: `${hi}, a quick check-in from ${me}. I'm still keen on full-stack / AI roles at ${company.co} and can join immediately. If the timing isn't right, could you point me to the right person on the engineering side?`,
+  };
+}

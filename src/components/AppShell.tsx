@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { initSync } from "@/lib/sync";
 import BottomNav from "@/components/BottomNav";
 import CompanyWorkspace from "@/components/CompanyWorkspace";
 import ContactsScreen from "@/components/ContactsScreen";
@@ -14,6 +15,10 @@ export type Tab = "route" | "contacts" | "settings";
 export default function AppShell() {
   const pathname = usePathname() ?? "/route";
   const store = useStore();
+
+  useEffect(() => {
+    initSync();
+  }, []);
 
   let screen: ReactNode;
   let tab: Tab = "route";

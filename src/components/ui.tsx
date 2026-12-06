@@ -77,8 +77,18 @@ const TONE: Record<Tone, string> = {
 export const STATUS_TONE: Record<Status, Tone> = {
   "Not visited": "slate",
   "Met at booth": "sky",
-  "Office visit booked": "violet",
   "Follow-up sent": "emerald",
+  "CV sent": "emerald",
+  "Office visit booked": "violet",
+  Interview: "violet",
+  Offer: "amber",
+  Closed: "slate",
+  Introduced: "emerald",
+  "Asked to call": "violet",
+  "Discovery call": "violet",
+  Proposal: "amber",
+  Won: "amber",
+  Lost: "red",
 };
 
 export function StatusPill({ status }: { status: Status }) {

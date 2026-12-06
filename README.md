@@ -109,6 +109,26 @@ All variables are public (`NEXT_PUBLIC_*`) and are baked in at build time, so **
 Empty `LINKEDIN_URL`, `CV_URL` or `ENGINEER_WHATSAPP` hide the matching buttons and QR codes.
 `NEXT_PUBLIC_ENGINEER_WHATSAPP` is digits only including the country code, e.g. `9715XXXXXXXX`.
 
+
+## Phase 1.5: Job / Client tracks, cloud backup, AI client briefs
+
+- Every booth workspace has a **Job | Client** switch. Each track keeps its own key points, contacts, tags, notes, stage, messages and PDF.
+- **Client mode**: Brief (about the company, 5 tips, 3 questions to ask, 5 likely questions with answers), Notes (decides-on-outsourcing flag, deal value), Send (client messages + the team capabilities PDF).
+- **Route dashboard**: Job / Client / Both badges and filters, follow-ups due, hot leads, funnels, coverage by day.
+- **Contacts**: Job | Client switch, stage filters, "Due today", per-track CSV.
+- **Settings**: cloud backup, your interview answers, the team profile that feeds the client Q&A, messages and PDF.
+
+### Server-only environment variables
+
+| Variable | What it does |
+|---|---|
+| `DATABASE_URL` | Neon Postgres connection string. Enables cloud backup and restore. |
+| `APP_PASSCODE` | Your own passcode (6+ characters). Enter the same value in Settings. Protects the sync and AI routes. |
+| `GEMINI_API_KEY` | Google AI Studio key for "Improve with AI" in Client mode. |
+| `GEMINI_MODEL` | Optional model override (default `gemini-3.5-flash-lite`, the lowest-cost model). |
+
+None of these may start with `NEXT_PUBLIC_`: they stay on the server and never reach the phone.
+
 ## Run it — 5 terminal steps
 
 You need **Node.js 18.18+ (20 or 22 LTS recommended)**, npm, git, and a GitHub + Vercel account.

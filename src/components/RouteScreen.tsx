@@ -3,7 +3,10 @@
 import { Fragment, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { COMPANIES, DAY_CHIP_LABEL, DAY_KEYS, DAY_SHORT, EVENT_INFO, type Company } from "@/data/companies";
+import { FIT_FILTER_LABEL, matchesFilter, type FitFilter } from "@/data/tracks";
 import { buildDayPlans, scoreCompany, walkingOrder, zoneOf, type Ranked } from "@/lib/prioritizer";
+import { isDue } from "@/lib/types";
+import Dashboard from "@/components/Dashboard";
 import { matchSkip } from "@/lib/skip";
 import { setDay, useStore } from "@/lib/store";
 import { plural } from "@/lib/format";
@@ -20,30 +23,23 @@ function statusOf(records: Readonly<Record<number, CompanyRecord>>, id: number) 
 }
 
 export default function RouteScreen() {
-  const { records, custom, day } = useStore();
+  const { records, clientRecords, custom, day } = useStore();
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const [fitFilter, setFitFilter] = useState<FitFilter>("all");
 
   const plan = PLANS[day];
   const list = showAll ? plan.all : plan.top;
-  const ordered = useMemo(() => walkingOrder(list), [list]);
+  const ordered = useMemo(() => walkingOrder(list), [list]).filter((r) => matchesFilter(r.company, fitFilter));
   const added = custom.filter((c) => c.day === day);
-
-  // Progress for today's top 10 + companies added today.
-  const tracked: number[] = [...plan.top.map((r) => r.company.id), ...added.map((c) => c.id)];
-  const uniqueTracked = Array.from(new Set(tracked));
-  let met = 0;
-  let visits = 0;
-  let sent = 0;
-  for (const id of uniqueTracked) {
-    const rec = records[id];
-    if (!rec) continue;
-    if (rec.status !== "Not visited") met += 1;
-    if (rec.status === "Office visit booked" || rec.tags.includes("Office visit agreed")) visits += 1;
-    if (rec.status === "Follow-up sent" || rec.sent.length > 0) sent += 1;
-  }
-  const total = uniqueTracked.length;
-  const pct = total === 0 ? 0 : Math.round((met / total) * 100);
+  const dueCompanies: Company[] =
+    fitFilter === "due"
+      ? [...COMPANIES, ...custom].filter((c) => {
+          const j = records[c.id];
+          const k = clientRecords[c.id];
+          return (j !== undefined && isDue(j)) || (k !== undefined && isDue(k));
+        })
+      : [];
 
   const q = query.trim().toLowerCase();
   const skip = matchSkip(query);
@@ -61,15 +57,7 @@ export default function RouteScreen() {
         <p className="text-base text-slate-300">{EVENT_INFO.event}</p>
       </header>
 
-      <section aria-label="Today's progress" className="rounded-2xl border border-slate-700 bg-slate-900 p-4">
-        <p className="text-base font-semibold text-slate-50">
-          {day === "off_floor" ? "Off-floor" : "Today"}: {met} / {total} met · {plural(visits, "office visit", "office visits")} booked ·{" "}
-          {plural(sent, "follow-up", "follow-ups")} sent
-        </p>
-        <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${pct}%` }} />
-        </div>
-      </section>
+      <Dashboard day={day} plans={PLANS} records={records} clientRecords={clientRecords} custom={custom} />
 
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="tablist" aria-label="Day">
         {DAY_KEYS.map((d) => (
@@ -87,6 +75,23 @@ export default function RouteScreen() {
             }`}
           >
             {DAY_CHIP_LABEL[d]}
+          </button>
+        ))}
+      </div>
+
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="tablist" aria-label="Filter by goal">
+        {(Object.keys(FIT_FILTER_LABEL) as FitFilter[]).map((f) => (
+          <button
+            key={f}
+            type="button"
+            role="tab"
+            aria-selected={fitFilter === f}
+            onClick={() => setFitFilter(f)}
+            className={`min-h-12 shrink-0 rounded-full border px-4 text-base ${
+              fitFilter === f ? "border-violet-300 bg-violet-300 font-semibold text-slate-950" : "border-slate-600 text-slate-200"
+            }`}
+          >
+            {FIT_FILTER_LABEL[f]}
           </button>
         ))}
       </div>
@@ -134,6 +139,7 @@ export default function RouteScreen() {
                 pulledFrom={null}
                 dayNote={c.custom ? null : `${DAY_SHORT[c.day]} list`}
                 status={statusOf(records, c.id)}
+                clientStatus={clientRecords[c.id]?.status ?? null}
               />
             );
           })}
@@ -149,12 +155,35 @@ export default function RouteScreen() {
             <section className="flex flex-col gap-3" aria-label="Added by you">
               <h2 className="text-lg font-semibold text-violet-200">Added by you</h2>
               {added.map((c) => (
-                <RouteCard key={c.id} company={c} rank={null} score={0} breakdown={[]} pulledFrom={null} status={statusOf(records, c.id)} />
+                <RouteCard key={c.id} company={c} rank={null} score={0} breakdown={[]} pulledFrom={null} status={statusOf(records, c.id)}
+                clientStatus={clientRecords[c.id]?.status ?? null} />
               ))}
             </section>
           )}
 
-          <section className="flex flex-col gap-3" aria-label="Route">
+          {fitFilter === "due" && (
+            <section className="flex flex-col gap-3" aria-label="Due today">
+              {dueCompanies.length === 0 && <p className="text-base text-slate-300">Nothing due. Set follow-up dates in Notes.</p>}
+              {dueCompanies.map((c) => {
+                const s2 = scoreCompany(c);
+                return (
+                  <RouteCard
+                    key={`due-${c.id}`}
+                    company={c}
+                    rank={null}
+                    score={s2.score}
+                    breakdown={s2.breakdown}
+                    pulledFrom={null}
+                    dayNote={`${DAY_SHORT[c.day]} list`}
+                    status={statusOf(records, c.id)}
+                    clientStatus={clientRecords[c.id]?.status ?? null}
+                  />
+                );
+              })}
+            </section>
+          )}
+
+          <section className={`flex flex-col gap-3 ${fitFilter === "due" ? "hidden" : ""}`} aria-label="Route">
             {ordered.map((r: Ranked) => {
               const zone = zoneOf(r.company).label;
               const header = zone !== lastZone;
@@ -169,6 +198,7 @@ export default function RouteScreen() {
                     breakdown={r.breakdown}
                     pulledFrom={r.pulledFrom ? DAY_SHORT[r.pulledFrom] : null}
                     status={statusOf(records, r.company.id)}
+                    clientStatus={clientRecords[r.company.id]?.status ?? null}
                   />
                 </Fragment>
               );

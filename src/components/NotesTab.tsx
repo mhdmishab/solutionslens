@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Plus, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Check, Plus, Trash2, X } from "lucide-react";
+import { TRACK_LABEL, type Track } from "@/data/tracks";
 import { formatClock, isE164, isValidEmail, normalizePhone } from "@/lib/format";
-import { getRecord, saveRecord } from "@/lib/store";
+import { getRecord, saveRecord, updateRecord } from "@/lib/store";
 import {
   emptyContact,
   MAX_CONTACTS,
-  STATUSES,
-  TAGS,
+  STATUSES_BY_TRACK,
+  TAGS_BY_TRACK,
   type CompanyRecord,
   type Contact,
   type Status,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/types";
 import { Button, Card, inputClass, PrivateBadge, SectionTitle } from "@/components/ui";
 
-type Draft = Pick<CompanyRecord, "contacts" | "points" | "sharePoints" | "tags" | "notes" | "nextStep" | "status">;
+type Draft = Pick<CompanyRecord, "contacts" | "points" | "sharePoints" | "tags" | "notes" | "nextStep" | "status" | "dealValue">;
 
 function draftOf(r: CompanyRecord): Draft {
   return {
@@ -27,15 +28,23 @@ function draftOf(r: CompanyRecord): Draft {
     notes: r.notes,
     nextStep: r.nextStep,
     status: r.status,
+    dealValue: r.dealValue,
   };
 }
 
-export default function NotesTab({ id, presenter }: { id: number; presenter: boolean }) {
-  const [draft, setDraft] = useState<Draft>(() => draftOf(getRecord(id)));
-  const [savedAt, setSavedAt] = useState<string>(() => getRecord(id).updatedAt);
+const POINT_PLACEHOLDER: Record<Track, string> = {
+  job: "e.g. Building Arabic voice agents on WhatsApp",
+  client: "e.g. Customers keep asking for an Odoo connector",
+};
+
+export default function NotesTab({ id, track, presenter }: { id: number; track: Track; presenter: boolean }) {
+  const other: Track = track === "job" ? "client" : "job";
+  const [draft, setDraft] = useState<Draft>(() => draftOf(getRecord(id, track)));
+  const [savedAt, setSavedAt] = useState<string>(() => getRecord(id, track).updatedAt);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [newPoint, setNewPoint] = useState("");
+  const [copied, setCopied] = useState("");
   const latest = useRef<Draft>(draft);
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,12 +56,12 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
     }
     if (!dirty.current) return;
     dirty.current = false;
-    // Merge onto the newest stored record so fields owned by other tabs (sent log, drafts) survive.
-    const ok = saveRecord(id, { ...getRecord(id), ...latest.current });
+    // Merge onto the newest stored record so fields owned by other tabs (sent log, drafts, AI) survive.
+    const ok = saveRecord(id, { ...getRecord(id, track), ...latest.current }, track);
     setFailed(!ok);
     setPending(false);
-    setSavedAt(getRecord(id).updatedAt);
-  }, [id]);
+    setSavedAt(getRecord(id, track).updatedAt);
+  }, [id, track]);
 
   const update = useCallback(
     (patch: Partial<Draft>) => {
@@ -69,7 +78,6 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
     [flush],
   );
 
-  // Save immediately when leaving the tab or hiding the app.
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === "hidden") flush();
@@ -87,6 +95,28 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
     update({ contacts: draft.contacts.map((c, idx) => (idx === i ? { ...c, ...patch } : c)) });
   };
 
+  /** Adds this person to the other track's contacts (no retyping). */
+  const copyToOther = (c: Contact) => {
+    const rec = getRecord(id, other);
+    const filled = rec.contacts.filter((x) => x.name.trim() || x.email.trim() || x.phone.trim());
+    const exists = filled.some(
+      (x) =>
+        (c.email.trim() && x.email.trim().toLowerCase() === c.email.trim().toLowerCase()) ||
+        (c.phone.trim() && normalizePhone(x.phone) === normalizePhone(c.phone)) ||
+        (c.name.trim() && x.name.trim().toLowerCase() === c.name.trim().toLowerCase()),
+    );
+    if (exists) {
+      setCopied(`${c.name || "This contact"} is already in ${TRACK_LABEL[other]}.`);
+      return;
+    }
+    if (filled.length >= MAX_CONTACTS) {
+      setCopied(`${TRACK_LABEL[other]} already has ${MAX_CONTACTS} contacts.`);
+      return;
+    }
+    updateRecord(id, { contacts: [...filled, { ...c, decides: false }] }, other);
+    setCopied(`Added ${c.name || "contact"} to ${TRACK_LABEL[other]}.`);
+  };
+
   const addPoint = () => {
     const text = newPoint.trim();
     if (!text) return;
@@ -99,6 +129,7 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
     const tags = has ? draft.tags.filter((x) => x !== t) : [...draft.tags, t];
     const patch: Partial<Draft> = { tags };
     if (!has && t === "Office visit agreed" && draft.status !== "Follow-up sent") patch.status = "Office visit booked";
+    else if (!has && t === "Wants a call" && ["Not visited", "Met at booth", "Introduced"].includes(draft.status)) patch.status = "Asked to call";
     else if (!has && draft.status === "Not visited") patch.status = "Met at booth";
     update(patch);
   };
@@ -115,13 +146,16 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end" aria-live="polite">
+      <div className="flex items-center justify-between" aria-live="polite">
+        <span className={`text-base font-semibold ${track === "job" ? "text-sky-300" : "text-amber-300"}`}>
+          {TRACK_LABEL[track]} notes
+        </span>
         {indicator}
       </div>
 
       {!presenter && (
         <Card>
-          <SectionTitle>Key points about the company</SectionTitle>
+          <SectionTitle>{track === "job" ? "Key points about the company" : "Key points about their product & needs"}</SectionTitle>
           {draft.points.length > 0 && (
             <ul className="mb-3 flex flex-col gap-2">
               {draft.points.map((pt, i) => (
@@ -152,7 +186,7 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
           <div className="flex gap-2">
             <input
               className={`${inputClass} flex-1`}
-              placeholder="e.g. Building Arabic voice agents on WhatsApp"
+              placeholder={POINT_PLACEHOLDER[track]}
               value={newPoint}
               onChange={(e) => setNewPoint(e.target.value)}
               onKeyDown={(e) => {
@@ -182,13 +216,12 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
 
       <Card>
         <SectionTitle>{presenter ? "Your contact details" : "Contacts"}</SectionTitle>
-        {presenter && (
-          <p className="mb-3 text-base text-slate-300">Please add your name and how I can reach you. Thank you!</p>
-        )}
+        {presenter && <p className="mb-3 text-base text-slate-300">Please add your name and how I can reach you. Thank you!</p>}
         <div className="flex flex-col gap-5">
           {draft.contacts.map((c, i) => {
             const emailBad = c.email.trim() !== "" && !isValidEmail(c.email);
             const phoneBad = c.phone.trim() !== "" && !isE164(normalizePhone(c.phone));
+            const filled = Boolean(c.name.trim() || c.email.trim() || c.phone.trim());
             return (
               <fieldset key={i} className="flex flex-col gap-2 rounded-xl border border-slate-700 p-3">
                 <legend className="px-1 text-base font-semibold text-slate-300">Contact {i + 1}</legend>
@@ -202,7 +235,7 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
                 />
                 <input
                   className={inputClass}
-                  placeholder="Role (e.g. CTO, Head of Engineering)"
+                  placeholder={track === "job" ? "Role (e.g. CTO, Head of Engineering)" : "Role (e.g. CTO, Partnerships)"}
                   value={c.role}
                   onChange={(e) => setContact(i, { role: e.target.value })}
                   autoComplete="off"
@@ -228,25 +261,42 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
                   onBlur={(e) => setContact(i, { phone: normalizePhone(e.target.value) })}
                 />
                 {phoneBad && <p className="text-base text-amber-200">Use international format, e.g. +971 50 123 4567.</p>}
-                {draft.contacts.length > 1 && (
-                  <Button
-                    variant="ghost"
-                    className="self-start text-red-300"
-                    onClick={() => update({ contacts: draft.contacts.filter((_, idx) => idx !== i) })}
-                  >
-                    <Trash2 size={18} aria-hidden /> Remove contact
-                  </Button>
+                {track === "client" && !presenter && (
+                  <label className="flex min-h-12 items-center gap-3 text-base text-slate-200">
+                    <input
+                      type="checkbox"
+                      className="h-6 w-6 accent-amber-400"
+                      checked={c.decides}
+                      onChange={(e) => setContact(i, { decides: e.target.checked })}
+                    />
+                    Decides on outsourcing (CTO / engineering / partnerships)
+                  </label>
+                )}
+                {!presenter && (
+                  <div className="flex flex-wrap gap-2">
+                    {filled && (
+                      <Button variant="ghost" className="text-slate-200" onClick={() => copyToOther(c)}>
+                        <ArrowRightLeft size={18} aria-hidden /> Also add to {TRACK_LABEL[other]}
+                      </Button>
+                    )}
+                    {draft.contacts.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        className="text-red-300"
+                        onClick={() => update({ contacts: draft.contacts.filter((_, idx) => idx !== i) })}
+                      >
+                        <Trash2 size={18} aria-hidden /> Remove
+                      </Button>
+                    )}
+                  </div>
                 )}
               </fieldset>
             );
           })}
         </div>
+        {copied && <p className="mt-2 text-base text-emerald-300">{copied}</p>}
         {draft.contacts.length < MAX_CONTACTS && (
-          <Button
-            variant="secondary"
-            className="mt-3 w-full"
-            onClick={() => update({ contacts: [...draft.contacts, emptyContact()] })}
-          >
+          <Button variant="secondary" className="mt-3 w-full" onClick={() => update({ contacts: [...draft.contacts, emptyContact()] })}>
             <Plus size={20} aria-hidden /> Add another contact
           </Button>
         )}
@@ -257,7 +307,7 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
           <Card>
             <SectionTitle aside={<PrivateBadge />}>Tags</SectionTitle>
             <div className="flex flex-wrap gap-2">
-              {TAGS.map((t) => {
+              {TAGS_BY_TRACK[track].map((t) => {
                 const on = draft.tags.includes(t);
                 return (
                   <button
@@ -278,15 +328,15 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
           </Card>
 
           <Card>
-            <SectionTitle aside={<PrivateBadge />}>Notes</SectionTitle>
+            <SectionTitle aside={<PrivateBadge />}>Private notes</SectionTitle>
             <textarea
               className={`${inputClass} min-h-40 py-3 leading-relaxed`}
-              placeholder="Pain points, their stack, agreed day/time…"
+              placeholder={track === "job" ? "Pain points, their stack, agreed day/time…" : "Their backlog, budget hints, who decides, timing…"}
               value={draft.notes}
               onChange={(e) => update({ notes: e.target.value })}
             />
             <label className="mt-3 flex flex-col gap-1 text-base text-slate-300">
-              Next step (date / time)
+              Next step / follow-up (date & time)
               <input
                 type="datetime-local"
                 className={inputClass}
@@ -294,12 +344,23 @@ export default function NotesTab({ id, presenter }: { id: number; presenter: boo
                 onChange={(e) => update({ nextStep: e.target.value })}
               />
             </label>
+            {track === "client" && (
+              <label className="mt-3 flex flex-col gap-1 text-base text-slate-300">
+                Estimated deal value (optional)
+                <input
+                  className={inputClass}
+                  placeholder="e.g. AED 40k or 3 months × 2 devs"
+                  value={draft.dealValue}
+                  onChange={(e) => update({ dealValue: e.target.value })}
+                />
+              </label>
+            )}
           </Card>
 
           <Card>
-            <SectionTitle>Status</SectionTitle>
-            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Status">
-              {STATUSES.map((s: Status) => {
+            <SectionTitle>Stage</SectionTitle>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Stage">
+              {STATUSES_BY_TRACK[track].map((s: Status) => {
                 const on = draft.status === s;
                 return (
                   <button

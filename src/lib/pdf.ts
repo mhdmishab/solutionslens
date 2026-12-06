@@ -26,12 +26,12 @@ export function pdfFileName(company: Company): string {
   return `SolutionsLens_${safeFileName(company.co)}_Mishab.pdf`;
 }
 
-function lineHeight(sizePt: number): number {
+export function lineHeight(sizePt: number): number {
   return sizePt * PT_TO_MM * 1.3;
 }
 
 /** Draws `text` as a clickable link and returns its width in mm. */
-function link(doc: jsPDF, text: string, x: number, y: number, url: string): number {
+export function link(doc: jsPDF, text: string, x: number, y: number, url: string): number {
   doc.setTextColor(29, 78, 216);
   doc.textWithLink(text, x, y, { url });
   const w = doc.getTextWidth(text);

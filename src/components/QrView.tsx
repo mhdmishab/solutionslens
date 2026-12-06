@@ -32,13 +32,21 @@ export default function QrView({
   companyName,
   contactName,
   onClose,
+  team = null,
 }: {
   companyName: string;
   contactName: string;
   onClose: () => void;
+  /** Client mode: show the team's website first. */
+  team?: { name: string; website: string } | null;
 }) {
   const items = useMemo<QrItem[]>(() => {
     const out: QrItem[] = [];
+    if (team && team.website.trim()) {
+      const w = team.website.trim();
+      const url = /^https?:\/\//.test(w) ? w : `https://${w}`;
+      out.push({ key: "team", label: team.name, value: url, caption: url });
+    }
     if (ENGINEER.whatsapp) {
       const text = `Hi ${FIRST_NAME}, it's ${contactName || "[your name]"} from ${companyName}`;
       out.push({
@@ -53,7 +61,7 @@ export default function QrView({
     if (ENGINEER.linkedinUrl) out.push({ key: "li", label: "LinkedIn", value: ENGINEER.linkedinUrl, caption: ENGINEER.linkedinUrl });
     if (ENGINEER.cvUrl) out.push({ key: "cv", label: "CV", value: ENGINEER.cvUrl, caption: "Scan to open my CV" });
     return out;
-  }, [companyName, contactName]);
+  }, [companyName, contactName, team]);
 
   const [active, setActive] = useState(0);
   const item = items[Math.min(active, items.length - 1)];
