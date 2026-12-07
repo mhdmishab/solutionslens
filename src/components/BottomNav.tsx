@@ -1,11 +1,12 @@
 "use client";
 
-import { MapPin, Settings, Users } from "lucide-react";
+import { Briefcase, MapPin, Settings, Users } from "lucide-react";
 import type { Tab } from "@/components/AppShell";
 import { AppLink } from "@/components/ui";
 
 const ITEMS: { tab: Tab; href: string; label: string; Icon: typeof MapPin }[] = [
   { tab: "route", href: "/route", label: "Route", Icon: MapPin },
+  { tab: "jobs", href: "/jobs", label: "Jobs", Icon: Briefcase },
   { tab: "contacts", href: "/contacts", label: "Contacts", Icon: Users },
   { tab: "settings", href: "/settings", label: "Settings", Icon: Settings },
 ];
@@ -16,7 +17,7 @@ export default function BottomNav({ active }: { active: Tab }) {
       aria-label="Main"
       className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-700 bg-slate-950/95 backdrop-blur"
     >
-      <ul className="mx-auto grid max-w-2xl grid-cols-3">
+      <ul className="mx-auto grid max-w-2xl grid-cols-4">
         {ITEMS.map(({ tab, href, label, Icon }) => {
           const on = tab === active;
           return (

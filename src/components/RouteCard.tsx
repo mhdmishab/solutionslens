@@ -7,6 +7,7 @@ import { FIT_LABEL, fitOf } from "@/data/tracks";
 import type { ScoreLine } from "@/lib/prioritizer";
 import type { Status } from "@/lib/types";
 import { AppLink, Card, Chip, StatusPill } from "@/components/ui";
+import { HIRING_BY_COMPANY } from "@/data/hiring";
 
 type Props = {
   company: Company;
@@ -48,6 +49,7 @@ export default function RouteCard({ company: c, rank, score, breakdown, pulledFr
             <Chip tone={fitOf(c) === "competitor" ? "red" : fitOf(c) === "both-client" ? "amber" : fitOf(c) === "job" ? "sky" : "violet"}>
               {FIT_LABEL[fitOf(c)]}
             </Chip>
+            {HIRING_BY_COMPANY.has(c.id) && <Chip tone="emerald">💼 Hiring #{HIRING_BY_COMPANY.get(c.id)?.priority}</Chip>}
             <Chip>Tier {c.tier}</Chip>
             <Chip>
               {c.bucket} · {BUCKET_LABEL[c.bucket]}

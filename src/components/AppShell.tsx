@@ -6,11 +6,12 @@ import { initSync } from "@/lib/sync";
 import BottomNav from "@/components/BottomNav";
 import CompanyWorkspace from "@/components/CompanyWorkspace";
 import ContactsScreen from "@/components/ContactsScreen";
+import JobsScreen from "@/components/JobsScreen";
 import RouteScreen from "@/components/RouteScreen";
 import SettingsScreen from "@/components/SettingsScreen";
 import { useStore } from "@/lib/store";
 
-export type Tab = "route" | "contacts" | "settings";
+export type Tab = "route" | "jobs" | "contacts" | "settings";
 
 export default function AppShell() {
   const pathname = usePathname() ?? "/route";
@@ -25,6 +26,9 @@ export default function AppShell() {
   const companyMatch = pathname.match(/^\/company\/(\d+)\/?$/);
   if (companyMatch && companyMatch[1] !== undefined) {
     screen = <CompanyWorkspace key={companyMatch[1]} id={Number(companyMatch[1])} />;
+  } else if (pathname.startsWith("/jobs")) {
+    screen = <JobsScreen />;
+    tab = "jobs";
   } else if (pathname.startsWith("/contacts")) {
     screen = <ContactsScreen />;
     tab = "contacts";

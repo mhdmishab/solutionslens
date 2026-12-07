@@ -1,5 +1,6 @@
 import { COMPANIES, DAY_KEYS, type Company, type DayKey, type Speed, type Tier } from "@/data/companies";
 import { fitOf } from "@/data/tracks";
+import { HIRING_BY_COMPANY } from "@/data/hiring";
 
 export type ScoreLine = { label: string; points: number };
 export type Score = { score: number; breakdown: ScoreLine[] };
@@ -37,6 +38,11 @@ export function scoreCompany(c: Company): Score {
     },
     { label: c.stand ? `Stand known (${c.stand})` : "Stand unknown", points: c.stand ? 10 : 0 },
   ];
+  const hiring = HIRING_BY_COMPANY.get(c.id);
+  if (hiring) {
+    const pts = hiring.category === "recent" ? 60 : 30;
+    breakdown.push({ label: hiring.category === "recent" ? "Hiring now: matching role posted in the last 25 days" : "Matching role still open", points: pts });
+  }
   if (fitOf(c) === "competitor") breakdown.push({ label: "Competitor of Ventora Hub", points: -30 });
   return { score: Math.max(0, breakdown.reduce((s, l) => s + l.points, 0)), breakdown };
 }
