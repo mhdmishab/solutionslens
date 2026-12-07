@@ -1,5 +1,5 @@
 import type { Bucket, Company } from "@/data/companies";
-import { ENGINEER, TRACK_RECORD, TRACK_RECORD_SHORT } from "@/config/engineer";
+import { ENGINEER } from "@/config/engineer";
 import { firstName, formatNextStep } from "@/lib/format";
 import type { Contact, Tag } from "@/lib/types";
 
@@ -9,6 +9,12 @@ export type Brief = {
   snapshot: { product: string; integrationSurface: string; buyerFriction: string };
   residency: { summary: string; region: string; controls: string[]; warnings: string[]; citations: string[] };
   orchestration: { summary: string; nodes: string[]; notes: string[] };
+  /** Short topic of the conversation, e.g. "AI on Microsoft 365 and ERP data". */
+  topic: string;
+  /** Why their technology is interesting, in a peer's voice. */
+  interest: string;
+  /** Three ideas / open questions worth exploring for them. */
+  ideas: string[];
   emailSubject: string;
   emailBody: string;
   whatsappMessage: string;
@@ -49,10 +55,21 @@ type BucketTemplate = {
   control: string;
   orchestrationNote: string;
   subject: string;
+  topic: string;
+  interest: (co: string) => string;
+  ideas: (co: string) => string[];
 };
 
 const TEMPLATES: Record<Bucket, BucketTemplate> = {
   A: {
+    topic: "AI agents on WhatsApp and web chat",
+    interest: (co) =>
+      `What I find most interesting about ${co} is the step from an agent that answers to one that acts: updating the CRM, confirming an order on WhatsApp. That hand-off, and knowing when a human should approve it, is where most of the real engineering is.`,
+    ideas: (co) => [
+      "Approval tiers: let the agent act alone on low-risk steps and queue the rest for a person, then loosen it as the audit history builds up.",
+      "Keep conversation data and embeddings in a UAE region, so the residency question is answered before procurement asks it.",
+      `Reusable connectors (CRM, WhatsApp, webhooks) so each new ${co} customer goes live in days rather than weeks.`,
+    ],
     integrationSurface: "CRM, WhatsApp / web chat, REST APIs, webhooks",
     buyerFriction: "Residency of customer conversations, hallucination risk, approval of agent actions",
     proof:
@@ -70,6 +87,14 @@ const TEMPLATES: Record<Bucket, BucketTemplate> = {
     subject: "UAE-ready agent delivery",
   },
   B: {
+    topic: "where customer data sits in the UAE",
+    interest: (co) =>
+      `The question I keep coming back to after talking with ${co} is the one UAE buyers always ask first: where does the data sit? Answering it cleanly, without giving up the model quality customers expect, is an interesting design problem.`,
+    ideas: (co) => [
+      "Split-plane setup: customer data, documents and embeddings stay in a UAE region, and only redacted prompts reach the model.",
+      "Region pinning written into the contract, so the sales team has a one-line answer for procurement.",
+      "Per-tenant isolation of data, indexes and caches, which also keeps costs visible per customer.",
+    ],
     integrationSurface: "Cloud regions, tenant isolation, key management",
     buyerFriction: "Cross-border transfer; procurement asking where the data sits",
     proof: "I deploy on AWS and build enterprise apps on SQL Server/PostgreSQL, Docker and Node.js",
@@ -86,6 +111,14 @@ const TEMPLATES: Record<Bucket, BucketTemplate> = {
     subject: "UAE data residency for your AI stack",
   },
   C: {
+    topic: "AI on Microsoft 365 and ERP data",
+    interest: (co) =>
+      `What I keep coming back to with ${co} is how much of the AI work is really integration work: getting answers that only use the documents a person can already open, and making sure an automated ERP or Power Automate step never runs with a bad configuration.`,
+    ideas: (co) => [
+      "Permission-aware retrieval that follows SharePoint and Microsoft Graph access rules, so AI answers never leak documents.",
+      "Validate every ERP or Power Automate call against a schema before it runs, and log the result.",
+      "Start each client with one process in read-only mode, then add approvals before anything writes back.",
+    ],
     integrationSurface: "Microsoft Graph, SharePoint, Power Automate, Dynamics / Odoo / SAP APIs",
     buyerFriction: "Permission-aware retrieval, invalid configurations, approval workflows",
     proof:
@@ -103,6 +136,14 @@ const TEMPLATES: Record<Bucket, BucketTemplate> = {
     subject: "permission-aware AI on M365 / ERP",
   },
   D: {
+    topic: "securing AI agents",
+    interest: (co) =>
+      `Talking with ${co} made me think about AI agents as a new kind of identity: they need least-privilege access, they can be tricked by what they read, and security teams want evidence of what they did. That is a problem I find genuinely interesting.`,
+    ideas: (co) => [
+      "Give each agent its own service identity with least privilege, and send its actions to the SIEM.",
+      "Screen inputs for prompt injection before the agent acts, not after.",
+      "An audit trail of every prompt, retrieval and action, in a form a regulator can read.",
+    ],
     integrationSurface: "SIEM, identity, logs",
     buyerFriction: "Agent identities, prompt injection, audit evidence",
     proof:
@@ -120,6 +161,14 @@ const TEMPLATES: Record<Bucket, BucketTemplate> = {
     subject: "auditable AI agents",
   },
   IH: {
+    topic: "rolling out AI internally",
+    interest: (co) =>
+      `What I found interesting at ${co} is that the hard part of internal AI is rarely the model; it is choosing the first process, wiring it to the systems people already use, and keeping governance in place as it grows.`,
+    ideas: (co) => [
+      "Pick one high-volume process, run it read-only first, then add approvals before any write-back.",
+      "Mirror access rights from the source systems so nobody sees more through AI than they could before.",
+      "Keep documents and embeddings in the UAE to stay on the right side of PDPL from day one.",
+    ],
     integrationSurface: "Internal systems, ERP, document stores",
     buyerFriction: "Governance, change management, PDPL",
     proof:
@@ -158,6 +207,11 @@ function sentence(s: string): string {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
+/** "Rolling out…" -> "rolling out…", but leaves "AI…" / "SAP…" alone. */
+function lowerFirst(s: string): string {
+  return /^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s;
+}
+
 function primaryContact(contacts: readonly Contact[]): Contact | null {
   return contacts.find((c) => c.name.trim() !== "") ?? null;
 }
@@ -181,15 +235,10 @@ export function getBrief(company: Company, notes: BriefNotes): Brief {
 
   // ---------- opener ----------
   const opener = [
-    `Hi, I'm ${ENGINEER.name.split(" ")[0]}, a Dubai-based full-stack and AI systems engineer, and I can join immediately.`,
-    `I've read up on ${co} (${company.focus}).`,
-    `${t.proof}, ${t.pitchAngle(co)}`,
-    "I built this floor copilot for GITEX as live proof that I ship fast.",
-    isTier1 ? "If useful, I can scope a small paid pilot in 2–4 weeks." : "",
-    "Who leads engineering hiring here?",
-  ]
-    .filter(Boolean)
-    .join(" ");
+    `Hi, I'm ${ENGINEER.name.split(" ")[0]}. I'm an engineer here in Dubai working on full-stack and AI systems.`,
+    `I was reading about ${co} before the show, mostly around ${t.topic}.`,
+    `Curious: ${t.questions(co)[0] ?? "what are you focused on this year?"}`,
+  ].join(" ");
 
   // ---------- snapshot ----------
   const snapshot = {
@@ -255,65 +304,51 @@ export function getBrief(company: Company, notes: BriefNotes): Brief {
   const next = formatNextStep(notes.nextStep);
   const noteText = notes.notes.trim().replace(/\s*\n+\s*/g, " ");
 
+  const shared = sharedPoints(notes);
+  const interest = t.interest(co);
+  const ideas = t.ideas(co);
+  const hiring = tags.has("Hiring now (AI/Full-Stack)");
+  const openLine = hiring
+    ? `Since you mentioned the team is hiring, I'd be glad to be part of that conversation. I'm based in Dubai and this is exactly the kind of work I want to be doing.`
+    : `I'm based in Dubai and would genuinely enjoy working on this with a team like yours, so if ${co} is growing on the engineering side, I'd be glad to talk further.`;
+
   const body: string[] = [
     greeting,
     "",
-    `Thank you for your time at the ${co} stand at GITEX Global 2026.${noteText ? ` Recap of what we discussed: ${sentence(noteText)}` : ""}`,
+    `Thanks for the conversation at the ${co} stand at GITEX. I enjoyed it.${noteText ? ` ${sentence(noteText)}` : ""}`,
   ];
-  const shared = sharedPoints(notes);
-  if (shared.length > 0) body.push("", "Key points I took away:", ...shared.map((p) => `- ${p}`));
-  const tagLines: string[] = [];
-  if (tags.has("Hiring now (AI/Full-Stack)")) {
-    tagLines.push("You mentioned you're hiring for AI / full-stack roles. I'd love to be considered, and I can join immediately.");
-  }
-  if (tags.has("Needs M365/WhatsApp integration")) {
-    tagLines.push(
-      "On the M365 / WhatsApp integration you mentioned: I've built with Microsoft Graph, SharePoint Online/SPFx, Power Automate and the WhatsApp Business API, so I can contribute from week one.",
-    );
-  }
+  if (shared.length > 0) body.push("", "What stayed with me:", ...shared.map((p) => `- ${p}`));
+  body.push("", interest, "", "A few things I'd explore if I were working on it:", ...ideas.map((i) => `- ${i}`));
+  if (tags.has("Needs UAE PDPL/cloud help") && warnings.length > 0) body.push("", `One thing worth checking early: ${warnings[0]}`);
+  body.push("", openLine);
   if (tags.has("Asked for CV/portfolio")) {
-    tagLines.push(
+    body.push(
       ENGINEER.cvUrl
-        ? `As requested, my CV is at ${ENGINEER.cvUrl} and my portfolio at ${ENGINEER.portfolioUrl}.`
-        : `As requested, my portfolio is at ${ENGINEER.portfolioUrl}, and I'm happy to send my CV as a PDF.`,
+        ? `As you asked, my CV is here: ${ENGINEER.cvUrl}`
+        : "As you asked, I've attached a short note, and I'm happy to send my CV as well.",
     );
   }
-  if (tagLines.length > 0) body.push("", ...tagLines);
+  if (tags.has("Office visit agreed") && next) body.push(`Looking forward to ${next}, as we discussed.`);
+  else if (tags.has("Follow up next week")) body.push("I'll check back next week, as we discussed.");
 
-  body.push("", "How I would approach it for you (proposed architecture, to validate with your compliance team):", orchestration.summary, residency.summary);
-  if (tags.has("Needs UAE PDPL/cloud help")) {
-    body.push(`Key controls: ${residency.controls.slice(0, 4).join("; ")}.`);
-    if (warnings.length > 0) body.push(warnings[0] ?? "");
-  }
+  body.push("", "Best regards,", ENGINEER.name, "Full-Stack & AI Engineer · Dubai", ENGINEER.portfolioUrl);
+  if (ENGINEER.linkedinUrl) body.push(ENGINEER.linkedinUrl);
 
-  body.push("", "A bit about me:", ...TRACK_RECORD.map((f) => `- ${f}`));
-
-  const ask = tags.has("Office visit agreed")
-    ? `As agreed, I'd like to lock in a 15-minute visit at your office in the week of 14–18 December${next ? ` (you suggested ${next})` : ""}. Which slot works best?`
-    : `Could we book a 15-minute visit at your office in the week of 14–18 December${next ? ` (for example ${next})` : ""}?`;
-  body.push("", ask);
-  if (tags.has("Follow up next week")) body.push("I'll also follow up next week as we discussed.");
-
-  body.push("", ...linkLines(), "", "Best regards,", ENGINEER.name, ENGINEER.title, ENGINEER.email);
-  if (ENGINEER.whatsapp) body.push(`WhatsApp: +${ENGINEER.whatsapp}`);
-
-  const emailSubject = `Great meeting you at GITEX: ${co} + ${t.subject} (${ENGINEER.name})`;
+  const emailSubject = `Following up from GITEX: ${t.topic}`;
 
   // ---------- WhatsApp ----------
   const wa: string[] = [
-    `${first ? `Hi ${first}` : "Hi"}, it's ${ENGINEER.name.split(" ")[0]}. We met at the ${co} stand at GITEX.`,
+    `${first ? `Hi ${first}` : "Hi"}, it's ${ENGINEER.name.split(" ")[0]}. We spoke at the ${co} stand at GITEX. I enjoyed the conversation about ${t.topic}.`,
   ];
-  if (shared.length > 0) wa.push(`Key points I noted: ${shared.slice(0, 3).join("; ")}.`);
-  if (tags.has("Hiring now (AI/Full-Stack)")) wa.push("You mentioned you're hiring for AI / full-stack roles, and I can join immediately.");
-  if (tags.has("Asked for CV/portfolio")) wa.push(ENGINEER.cvUrl ? `My CV: ${ENGINEER.cvUrl}` : "Happy to send my CV as a PDF.");
+  if (shared.length > 0) wa.push(`Still thinking about what you said: ${lowerFirst(shared[0] ?? "")}`);
+  wa.push(`One idea I had: ${lowerFirst(ideas[0] ?? "")}`);
   wa.push(
-    `Quick recap: ${TRACK_RECORD_SHORT.join("; ")}.`,
-    `For ${co}: ${REGION.split(" or ")[0]} split-plane setup (PII stays in the UAE) + a guarded agent pipeline with human approval and audit log.`,
-    tags.has("Office visit agreed")
-      ? `As agreed, could we fix the 15-minute office visit in the week of 14–18 Dec${next ? ` (${next})` : ""}?`
-      : "Could I visit your office for 15 minutes in the week of 14–18 Dec?",
-    `Portfolio: ${ENGINEER.portfolioUrl}`,
+    hiring
+      ? "You mentioned the team is hiring. I'm in Dubai and would be glad to be considered."
+      : `I'm in Dubai and would be glad to work on this kind of problem, so happy to stay in touch if ${co} is growing the team.`,
   );
+  if (tags.has("Asked for CV/portfolio") && ENGINEER.cvUrl) wa.push(`CV: ${ENGINEER.cvUrl}`);
+  wa.push(`A bit more about me: ${ENGINEER.portfolioUrl}`);
 
   return {
     opener,
@@ -321,6 +356,9 @@ export function getBrief(company: Company, notes: BriefNotes): Brief {
     snapshot,
     residency,
     orchestration,
+    topic: t.topic,
+    interest,
+    ideas,
     emailSubject,
     emailBody: body.join("\n"),
     whatsappMessage: wa.join("\n"),
@@ -384,8 +422,9 @@ export function jobFollowUps(company: Company, contacts: readonly Contact[]): { 
   const c = contacts.find((x) => x.name.trim() !== "");
   const hi = c ? `Hi ${firstName(c.name)}` : "Hi";
   const me = ENGINEER.name.split(" ")[0];
+  const t = TEMPLATES[company.bucket];
   return {
-    day3: `${hi}, ${me} again. We met at the ${company.co} stand at GITEX. Just checking you received my note and portfolio (${ENGINEER.portfolioUrl}). Would a 15-minute call or office visit this week or next work?`,
-    day10: `${hi}, a quick check-in from ${me}. I'm still keen on full-stack / AI roles at ${company.co} and can join immediately. If the timing isn't right, could you point me to the right person on the engineering side?`,
+    day3: `${hi}, ${me} again from GITEX. After our chat about ${t.topic} I noted down a few more thoughts for ${company.co}. Happy to share them if useful. More about me here: ${ENGINEER.portfolioUrl}`,
+    day10: `${hi}, hope GITEX week wound down well. If ${company.co} is adding people on the engineering side in the new year, I'd be glad to be considered. And if someone else looks after that, I'd appreciate a pointer.`,
   };
 }

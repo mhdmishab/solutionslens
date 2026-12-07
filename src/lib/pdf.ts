@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { ENGINEER, TRACK_RECORD } from "@/config/engineer";
+import { ENGINEER } from "@/config/engineer";
 import type { Company } from "@/data/companies";
 import { RESIDENCY_LABEL, type Brief } from "@/lib/brief";
 import { safeFileName } from "@/lib/format";
@@ -119,58 +119,47 @@ export function buildBriefPdf(company: Company, brief: Brief, points: readonly s
   doc.rect(0, 0, W, 26, "F");
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  const title = fit([`${company.co}: UAE-ready AI delivery brief`], 16, 1)[0] ?? company.co;
+  const title = fit([`${company.co}: notes after our GITEX conversation`], 16, 1)[0] ?? company.co;
   doc.setFontSize(16);
   doc.text(title, M, 12);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9.5);
   doc.setTextColor(167, 243, 208);
-  doc.text(pdfSafe(`SolutionsLens · GITEX Global 2026 · Prepared for ${company.co}`).slice(0, 110), M, 19.5);
+  doc.text(pdfSafe(`From ${ENGINEER.name} · GITEX Global 2026, Dubai · on ${brief.topic}`).slice(0, 110), M, 19.5);
   y = 34;
 
-  // ---------- 1. snapshot ----------
-  heading("Company snapshot");
-  body(
-    [
-      `Product: ${brief.snapshot.product}`,
-      `Integration surface: ${brief.snapshot.integrationSurface}`,
-      `UAE buyer friction: ${brief.snapshot.buyerFriction}`,
-    ],
-    6,
-  );
-  if (company.web) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text("Website: ", M, y);
-    link(doc, pdfSafe(company.web), M + doc.getTextWidth("Website: "), y, company.web);
-    y += lineHeight(9.5);
-  }
-  y += 3;
-
-  // ---------- 1b. key points from the booth ----------
+  // ---------- 1. the conversation ----------
   if (points.length > 0) {
-    heading("From our conversation");
-    body([...points], 4, 9, true);
+    heading("What stayed with me");
+    body([...points], 6, 9.5, true);
     y += 3;
   }
 
-  // ---------- 2. residency ----------
-  heading("UAE data residency recommendation");
+  // ---------- 2. why it's interesting ----------
+  heading(`What I find interesting about ${company.co}`);
+  body([brief.interest], 5);
+  if (company.web) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text("Their site: ", M, y);
+    link(doc, pdfSafe(company.web), M + doc.getTextWidth("Their site: "), y, company.web);
+    y += lineHeight(9);
+  }
+  y += 3;
+
+  // ---------- 3. ideas ----------
+  heading("A few ideas I'd explore");
+  body(brief.ideas, 8, 9.5, true);
+  y += 3;
+
+  // ---------- 4. how I'd think about the AI side ----------
+  heading("How I'd think about the AI side");
   doc.setFont("helvetica", "italic");
   doc.setFontSize(8.5);
   doc.setTextColor(180, 83, 9);
-  doc.text(pdfSafe(RESIDENCY_LABEL), M, y);
-  y += lineHeight(8.5) + 0.5;
-  body([brief.residency.summary], 4);
-  body(brief.residency.controls.slice(0, 4), 4, 9, true);
-  if (brief.residency.warnings.length > 0) body(brief.residency.warnings, 3, 9, true);
-  body([`References: ${brief.residency.citations.join("; ")}`], 2, 8);
-  y += 3;
-
-  // ---------- 3. orchestration flow ----------
-  heading("Guardrail & orchestration flow");
+  doc.text(pdfSafe(`A sketch for discussion. ${RESIDENCY_LABEL.replace(/^Proposed architecture — /, "To ")}.`), M, y);
+  y += lineHeight(8.5) + 1.5;
   const nodes = brief.orchestration.nodes;
   const gap = 4;
   const bw = (CW - gap * (nodes.length - 1)) / nodes.length;
@@ -199,17 +188,22 @@ export function buildBriefPdf(company: Company, brief: Brief, points: readonly s
     }
   });
   y += bh + 5;
-  body([brief.orchestration.summary], 2);
-  body(brief.orchestration.notes, 4, 9, true);
+  body([brief.orchestration.summary], 3);
+  body([brief.residency.summary], 3);
+  if (brief.residency.warnings.length > 0) body(brief.residency.warnings.slice(0, 1), 3, 8.5, true);
   y += 3;
 
-  // ---------- 4. track record ----------
-  heading(`About ${ENGINEER.name}`);
-  body([ENGINEER.title], 1, 9.5);
-  body([...TRACK_RECORD], 9, 9, true);
+  // ---------- 5. a line about me ----------
+  heading("About me");
+  body(
+    [
+      `I'm a full-stack and AI engineer based in Dubai. Most of my work sits where AI meets real business systems: React and Node.js apps, Microsoft 365 and Power Automate, WhatsApp integrations and RAG. I'd enjoy working on problems like these with the ${company.co} team.`,
+    ],
+    4,
+  );
 
   // ---------- footer on every page (links are clickable) ----------
-  const footer1 = `Prepared by ${ENGINEER.name} • Full-Stack & AI Systems Engineer (Dubai, UAE — Immediate Joining)`;
+  const footer1 = `${ENGINEER.name} • Full-Stack & AI Engineer • Dubai, UAE`;
   const parts: { label: string; text: string; url: string }[] = [
     { label: "Portfolio: ", text: ENGINEER.portfolioUrl, url: ENGINEER.portfolioUrl },
     { label: "GitHub: ", text: ENGINEER.githubUrl, url: ENGINEER.githubUrl },

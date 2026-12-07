@@ -12,10 +12,11 @@ export type Track = "job" | "client";
  */
 export type Fit = "job" | "both-job" | "both-client" | "partner" | "competitor";
 
-const BOTH_JOB = [1, 2, 3, 4, 7, 8, 9, 12, 16, 22, 26, 27, 32, 34, 39];
-const BOTH_CLIENT = [5, 6, 10, 11, 13, 14, 15, 17, 18, 19, 20, 23, 24, 25];
+// Updated 7 Dec 2026 after checking the official GITEX 2026 exhibitor directory.
+const BOTH_JOB = [1, 2, 3, 4, 7, 8, 9, 12, 16, 22, 26, 27, 32, 34, 39, 95, 96, 98, 99, 101, 102, 103, 104, 109, 110];
+const BOTH_CLIENT = [5, 6, 10, 11, 13, 14, 15, 18, 19, 20, 23, 24, 25, 97, 105, 108, 111, 112];
 const PARTNER = [38, 53, 57, 66, 67, 69, 72, 83];
-const COMPETITOR = [33, 43, 44];
+const COMPETITOR = [33, 43, 44, 114];
 
 const FIT_BY_ID = new Map<number, Fit>([
   ...BOTH_JOB.map((id): [number, Fit] => [id, "both-job"]),

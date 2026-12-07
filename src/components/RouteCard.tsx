@@ -76,7 +76,7 @@ export default function RouteCard({ company: c, rank, score, breakdown, pulledFr
           {breakdown.map((b) => (
             <li key={b.label} className="flex justify-between gap-2 py-0.5">
               <span className="text-slate-300">{b.label}</span>
-              <span className={b.points > 0 ? "font-semibold text-emerald-300" : "text-slate-500"}>+{b.points}</span>
+              <span className={b.points > 0 ? "font-semibold text-emerald-300" : "text-slate-500"}>{b.points > 0 ? "+" : ""}{b.points}</span>
             </li>
           ))}
           <li className="mt-1 flex justify-between border-t border-slate-700 pt-1 font-semibold">

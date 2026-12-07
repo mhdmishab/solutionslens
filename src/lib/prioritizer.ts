@@ -1,4 +1,5 @@
 import { COMPANIES, DAY_KEYS, type Company, type DayKey, type Speed, type Tier } from "@/data/companies";
+import { fitOf } from "@/data/tracks";
 
 export type ScoreLine = { label: string; points: number };
 export type Score = { score: number; breakdown: ScoreLine[] };
@@ -36,7 +37,8 @@ export function scoreCompany(c: Company): Score {
     },
     { label: c.stand ? `Stand known (${c.stand})` : "Stand unknown", points: c.stand ? 10 : 0 },
   ];
-  return { score: breakdown.reduce((s, l) => s + l.points, 0), breakdown };
+  if (fitOf(c) === "competitor") breakdown.push({ label: "Competitor of Ventora Hub", points: -30 });
+  return { score: Math.max(0, breakdown.reduce((s, l) => s + l.points, 0)), breakdown };
 }
 
 export type Ranked = {

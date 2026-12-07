@@ -39,10 +39,10 @@ export const DAY_KEYS: readonly DayKey[] = [
 const SPEEDS: readonly Speed[] = ["fast", "medium", "slow"];
 
 export const DAY_CHIP_LABEL: Record<DayKey, string> = {
-  tue_dec_8_am: "Tue 8 · ENS",
-  wed_dec_9_am: "Wed 9 · Main halls",
-  thu_dec_10: "Thu 10 · Integrators",
-  fri_dec_11: "Fri 11 · Enterprise",
+  tue_dec_8_am: "Tue 8 · Halls 21–39",
+  wed_dec_9_am: "Wed 9 · Halls 11–15",
+  thu_dec_10: "Thu 10 · Halls 17–19",
+  fri_dec_11: "Fri 11 · Halls 1–9",
   off_floor: "Off-floor · DMs",
 };
 
@@ -75,7 +75,7 @@ export function isSpeed(v: unknown): v is Speed {
   return typeof v === "string" && (SPEEDS as readonly string[]).includes(v);
 }
 
-const STAND_PATTERN = /^(H\d+-[A-Z0-9]+|Hall\s*\d+.*)$/i;
+const STAND_PATTERN = /^(H\d+-[A-Z0-9.]+|Hall\s*\d+.*)$/i;
 
 /** "DIR (H11-A20)" -> "H11-A20", "PRESS (Hall 9, E20)" -> "Hall 9, E20"; descriptions like "(speaker)" -> null. */
 export function parseStand(gitex: string): string | null {
